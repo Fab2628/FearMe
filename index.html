@@ -1,14 +1,105 @@
-<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>FearMe</title><style>*{box-sizing:border-box}body{margin:0;background:#080908;color:#ddd;font:14px monospace;overflow:hidden}canvas{width:100vw;height:100dvh;display:block;image-rendering:pixelated}#intro{position:absolute;inset:0;display:grid;place-content:center;text-align:center;background:#0009;padding:24px}h1{font-size:clamp(48px,12vw,110px);letter-spacing:.15em;margin:0;color:#b9b9a5}button{background:#242722;color:#ddd;border:1px solid #777;padding:15px;font:inherit;cursor:pointer}#hud{position:absolute;top:15px;left:15px;pointer-events:none;letter-spacing:3px}#pad{position:absolute;bottom:20px;left:20px;right:20px;display:none;justify-content:space-between;touch-action:none}#pad button{font-size:22px;min-width:48px;user-select:none;touch-action:none}@media(pointer:coarse){#pad{display:flex}}</style></head><body><canvas id="view" width="640" height="360"></canvas><div id="hud">FEARME / 01</div><div id="intro"><h1>FEARME</h1><p>Esplora il corridoio.</p><p>WASD / frecce · Mouse · ESC per liberare il mouse</p><button id="start">ENTRA</button></div><div id="pad"><div><button data-k="w">↑</button><button data-k="s">↓</button></div><div><button data-k="arrowleft">↶</button><button data-k="arrowright">↷</button></div></div><script>
-const c=document.querySelector('canvas'),g=c.getContext('2d'),W=c.width,H=c.height;g.imageSmoothingEnabled=false;
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FearMe</title>
+<style>
+*{
+box-sizing:border-box}
+body{
+margin:0;
+background:#080908;
+color:#ddd;
+font:14px monospace;
+overflow:hidden}
+canvas{
+width:100vw;
+height:100dvh;
+display:block;
+image-rendering:pixelated}
+#intro{
+position:absolute;
+inset:0;
+display:grid;
+place-content:center;
+text-align:center;
+background:#0009;
+padding:24px}
+h1{
+font-size:clamp(48px,12vw,110px);
+letter-spacing:.15em;
+margin:0;
+color:#b9b9a5}
+button{
+background:#242722;
+color:#ddd;
+border:1px solid #777;
+padding:15px;
+font:inherit;
+cursor:pointer}
+#hud{
+position:absolute;
+top:15px;
+left:15px;
+pointer-events:none;
+letter-spacing:3px}
+#pad{
+position:absolute;
+bottom:20px;
+left:20px;
+right:20px;
+display:none;
+justify-content:space-between;
+touch-action:none}
+#pad button{
+font-size:22px;
+min-width:48px;
+user-select:none;
+touch-action:none}
+@media(pointer:coarse){
+#pad{
+display:flex}
+}
+
+</style>
+</head>
+<body>
+<canvas id="view" width="640" height="360">
+</canvas>
+<div id="hud">FEARME / 01</div>
+<div id="intro">
+<h1>FEARME</h1>
+<p>Esplora il corridoio.</p>
+<p>WASD / frecce · Mouse · ESC per liberare il mouse</p>
+<button id="start">ENTRA</button>
+</div>
+<div id="pad">
+<div>
+<button data-k="w">↑</button>
+<button data-k="s">↓</button>
+</div>
+<div>
+<button data-k="arrowleft">↶</button>
+<button data-k="arrowright">↷</button>
+</div>
+</div><script>
+const c=document.querySelector('canvas'),g=c.getContext('2d'),W=c.width,H=c.height;
+g.imageSmoothingEnabled=false;
 // Generazione procedurale: partenza centrale, larghezza minima e lunghezze variabili.
 const rand=(lo,hi)=>lo+Math.floor(Math.random()*(hi-lo+1));
 let map, startX,startY;
 function generate(){
   const size=rand(49,81), mid=Math.floor(size/2);
-  map=Array.from({length:size},()=>Array(size).fill(1));
+  map=Array.from({
+    length:size
+  },()=>Array(size).fill(1));
   let x=mid,y=mid,dx=1,dy=0,turns=0;
-  startX=x+.5;startY=y+.5;
-  const carve=(cx,cy,r)=>{for(let j=cy-r;j<=cy+r;j++)for(let i=cx-r;i<=cx+r;i++)map[j][i]=0;};
+  startX=x+.5;
+  startY=y+.5;
+  const carve=(cx,cy,r)=>{
+    for(let j=cy-r;j<=cy+r;j++)for(let i=cx-r;i<=cx+r;i++)map[j][i]=0;
+  };
   const target=rand(6,14);
   for(let segment=0;segment<target;segment++){
     const dirs=segment===0?[[1,0]]:[[dy,-dx],[-dy,dx]];
@@ -17,7 +108,10 @@ function generate(){
       let ok=true;
       for(let k=0;k<=len&&ok;k++){
         const nx=x+vx*k,ny=y+vy*k;
-        if(nx-r<1||ny-r<1||nx+r>=size-1||ny+r>=size-1){ok=false;break;}
+        if(nx-r<1||ny-r<1||nx+r>=size-1||ny+r>=size-1){
+          ok=false;
+          break;
+        }
         for(let j=ny-r-1;j<=ny+r+1;j++)for(let i=nx-r-1;i<=nx+r+1;i++){
           if(map[j][i]===0 && Math.max(Math.abs(i-x),Math.abs(j-y))>5)ok=false;
         }
@@ -30,17 +124,65 @@ function generate(){
     const candidates=options.filter(o=>o[0]===vx&&o[1]===vy);
     const [, ,len,r]=candidates[rand(0,candidates.length-1)];
     for(let k=0;k<=len;k++)carve(x+vx*k,y+vy*k,r);
-    x+=vx*len;y+=vy*len;dx=vx;dy=vy;
+    x+=vx*len;
+    y+=vy*len;
+    dx=vx;
+    dy=vy;
     if(segment)turns++;
   }
   return turns;
 }
-for(let attempt=0;attempt<100;attempt++){if(generate()>=4)break;}
-// Parametri modificabili: larghezza 0.6, velocita 0.75, oscillazione 1.8 pixel.
-const GRID=5, HALF_WIDTH=1, SPEED=.75, BOB_PIXELS=1.8, STEP_LENGTH=.60;
+for(let attempt=0;attempt<100;attempt++){
+  if(generate()>=4)break;
+}
+// Vicoli ciechi: rami laterali senza collegamenti ad altri corridoi.
+const DEAD_END_MIN=2;
+const DEAD_END_MAX=5;
+const DEAD_END_LENGTH_MIN=2;
+const DEAD_END_LENGTH_MAX=7;
+function addDeadEnds(){
+  const dirs=[[1,0],[-1,0],[0,1],[0,-1]];
+  const size=map.length;
+  const target=rand(DEAD_END_MIN,DEAD_END_MAX);
+  let added=0;
+  for(let b=0;b<target;b++){
+    const options=[];
+    for(let y=1;y<size-1;y++)for(let x=1;x<size-1;x++){
+      if(map[y][x]!==0)continue;
+      if(Math.abs(x+.5-startX)+Math.abs(y+.5-startY)<3)continue;
+      const neighbors=dirs.filter(([dx,dy])=>map[y+dy][x+dx]===0);
+      if(neighbors.length!==2||neighbors[0][0]+neighbors[1][0]!==0||neighbors[0][1]+neighbors[1][1]!==0)continue;
+      for(const [dx,dy] of dirs){
+        if(map[y+dy][x+dx]===0)continue;
+        for(let len=1;len<=DEAD_END_LENGTH_MAX;len++){
+          const nx=x+dx*len,ny=y+dy*len;
+          if(nx<1||ny<1||nx>=size-1||ny>=size-1||map[ny][nx]===0)break;
+          if(dirs.some(([vx,vy])=>map[ny+vy][nx+vx]===0 && !(len===1&&nx+vx===x&&ny+vy===y)))break;
+          if(len>=DEAD_END_LENGTH_MIN)options.push([x,y,dx,dy,len]);
+        }
+      }
+    }
+    if(!options.length)break;
+    const [x,y,dx,dy,len]=options[rand(0,options.length-1)];
+    for(let k=1;k<=len;k++)map[y+dy*k][x+dx*k]=0;
+    added++;
+  }
+  return added;
+}
+addDeadEnds();
+// Parametri modificabili: larghezza 0.6, velocita 0.85, oscillazione 2.0 pixel.
+const GRID=5;
+const HALF_WIDTH=1;
+const SPEED=.85;
+const BOB_PIXELS=2.0;
+const STEP_LENGTH=.60;
 // Raffina la griglia: corridoi larghi 3/5 di una casella originale.
-const coarse=map, fine=Array.from({length:coarse.length*GRID},()=>new Uint8Array(coarse.length*GRID).fill(1));
-function openRect(x0,y0,x1,y1){for(let j=y0;j<=y1;j++)for(let i=x0;i<=x1;i++)fine[j][i]=0;}
+const coarse=map, fine=Array.from({
+  length:coarse.length*GRID
+},()=>new Uint8Array(coarse.length*GRID).fill(1));
+function openRect(x0,y0,x1,y1){
+  for(let j=y0;j<=y1;j++)for(let i=x0;i<=x1;i++)fine[j][i]=0;
+}
 for(let j=1;j<coarse.length-1;j++)for(let i=1;i<coarse.length-1;i++)if(coarse[j][i]===0){
   const cx=i*GRID+2,cy=j*GRID+2,r=HALF_WIDTH;
   openRect(cx-r,cy-r,cx+r,cy+r);
@@ -48,18 +190,122 @@ for(let j=1;j<coarse.length-1;j++)for(let i=1;i<coarse.length-1;i++)if(coarse[j]
   if(coarse[j+1][i]===0)openRect(cx-r,cy,cx+r,cy+GRID);
 }
 map=fine;
-let x=startX*GRID,y=startY*GRID,a=0,active=false,last=performance.now(),phase=0,bob=0,walkBlend=0;const keys=new Set(),tex=new Image();tex.src='wall.webp';const ceiling=new Image();let ceilingPixels=null;ceiling.onload=()=>{const tile=document.createElement('canvas');tile.width=tile.height=256;const ctx=tile.getContext('2d');ctx.drawImage(ceiling,0,0,256,256);ceilingPixels=ctx.getImageData(0,0,256,256).data;};ceiling.src='ceiling.webp';const intro=document.querySelector('#intro');document.querySelector('#start').onclick=()=>{active=true;intro.style.display='none';if(matchMedia('(pointer:fine)').matches)c.requestPointerLock?.()};c.onclick=()=>{if(active&&matchMedia('(pointer:fine)').matches)c.requestPointerLock?.()};document.addEventListener('mousemove',e=>{if(document.pointerLockElement===c)a+=e.movementX*.0018});addEventListener('keydown',e=>{const k=e.key.toLowerCase();if(['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright'].includes(k)){e.preventDefault();keys.add(k)}});addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()));addEventListener('blur',()=>keys.clear());document.querySelectorAll('[data-k]').forEach(b=>{b.onpointerdown=e=>{e.preventDefault();b.setPointerCapture(e.pointerId);keys.add(b.dataset.k)};b.onpointerup=b.onpointercancel=()=>keys.delete(b.dataset.k)});
-function wall(x,y){return map[Math.floor(y)]?.[Math.floor(x)]!==0}function free(x,y){return [-.19*GRID,.19*GRID].every(dx=>[-.19*GRID,.19*GRID].every(dy=>!wall(x+dx,y+dy)))}
-function frame(t){let dt=Math.min(.05,(t-last)/1000);last=t;const oldX=x,oldY=y;if(active){a+=((keys.has('arrowright')?1:0)-(keys.has('arrowleft')?1:0))*dt*1.2;let f=(keys.has('w')||keys.has('arrowup')?1:0)-(keys.has('s')||keys.has('arrowdown')?1:0),s=(keys.has('d')?1:0)-(keys.has('a')?1:0),n=Math.hypot(f,s)||1;let dx=(Math.cos(a)*f-Math.sin(a)*s)*dt*SPEED*GRID/n,dy=(Math.sin(a)*f+Math.cos(a)*s)*dt*SPEED*GRID/n;if(free(x+dx,y))x+=dx;if(free(x,y+dy))y+=dy;}
-const moved=Math.hypot(x-oldX,y-oldY)/GRID;
-const walking=moved>1e-5;
-if(walking)phase=(phase+moved/STEP_LENGTH*Math.PI*2)%(Math.PI*2);
-walkBlend+=((walking?1:0)-walkBlend)*(1-Math.exp(-dt*7));
-const targetBob=Math.sin(phase)*BOB_PIXELS*walkBlend;
-bob+=(targetBob-bob)*(1-Math.exp(-dt*12));
-const horizon=H/2+bob;
-let grad=g.createLinearGradient(0,0,0,horizon);grad.addColorStop(0,'#30332e');grad.addColorStop(1,'#080908');g.fillStyle=grad;g.fillRect(0,0,W,horizon);grad=g.createLinearGradient(0,horizon,0,H);grad.addColorStop(0,'#080908');grad.addColorStop(1,'#42443c');g.fillStyle=grad;g.fillRect(0,horizon,W,H-horizon);
-// Texture del soffitto: proiezione prospettica sul piano orizzontale.
-if(ceilingPixels){const rows=Math.max(0,Math.min(H,Math.floor(horizon)));if(rows){const img=g.createImageData(W,rows),out=img.data,ca=Math.cos(a),sa=Math.sin(a);for(let j=0;j<rows;j++){const d=H*.15/Math.max(.001,horizon-j-.5),raw=d*GRID,shade=Math.exp(-d*.15)*.72;let wx=(x+raw*(ca+sa*.72))/GRID,wy=(y+raw*(sa-ca*.72))/GRID;const stepx=-raw*sa*1.44/W/GRID,stepy=raw*ca*1.44/W/GRID;for(let i=0;i<W;i++){const u=Math.floor(wx*256)&255,v=Math.floor(wy*256)&255,k=(v*256+u)*4,o=(j*W+i)*4;out[o]=ceilingPixels[k]*shade;out[o+1]=ceilingPixels[k+1]*shade;out[o+2]=ceilingPixels[k+2]*shade;out[o+3]=255;wx+=stepx;wy+=stepy;}}g.putImageData(img,0,0);}}
-for(let i=0;i<W;i++){let q=(2*i/W-1)*.72,rx=Math.cos(a)-Math.sin(a)*q,ry=Math.sin(a)+Math.cos(a)*q,mx=Math.floor(x),my=Math.floor(y),ddx=Math.abs(1/rx),ddy=Math.abs(1/ry),sx=rx<0?-1:1,sy=ry<0?-1:1,sdx=(rx<0?x-mx:mx+1-x)*ddx,sdy=(ry<0?y-my:my+1-y)*ddy,side=0;for(let j=0;j<map.length*2;j++){if(sdx<sdy){sdx+=ddx;mx+=sx;side=0}else{sdy+=ddy;my+=sy;side=1}if(map[my]?.[mx]!==0)break}let raw=side?sdy-ddy:sdx-ddx,d=Math.max(.02,raw/GRID),h=H*.65/d,top=horizon-H*.15/d,u=(side?x+raw*rx:y+raw*ry)/GRID;u-=Math.floor(u);if(tex.complete&&tex.naturalWidth)g.drawImage(tex,Math.min(tex.width-1,Math.floor(u*tex.width)),0,1,tex.height,i,top,1,h);else{g.fillStyle='#77776a';g.fillRect(i,top,1,h)}g.fillStyle=`rgba(0,0,0,${Math.min(.94,1-Math.exp(-d*.15)+(side?.12:0))})`;g.fillRect(i,top,1,h)}g.fillStyle='#ffffff55';g.fillRect(W/2-2,H/2,5,1);g.fillRect(W/2,H/2-2,1,5);requestAnimationFrame(frame)}requestAnimationFrame(frame);
-</script></body></html>
+let x=startX*GRID,y=startY*GRID,a=0,active=false,last=performance.now(),phase=0,bob=0,walkBlend=0;
+const keys=new Set(),tex=new Image();
+tex.src='wall.webp';
+const ceiling=new Image();
+let ceilingPixels=null;
+ceiling.onload=()=>{
+  const tile=document.createElement('canvas');
+  tile.width=tile.height=256;
+  const ctx=tile.getContext('2d');
+  ctx.drawImage(ceiling,0,0,256,256);
+  ceilingPixels=ctx.getImageData(0,0,256,256).data;
+};
+ceiling.src='ceiling.webp';
+const intro=document.querySelector('#intro');
+document.querySelector('#start').onclick=()=>{
+  active=true;
+  intro.style.display='none';
+  if(matchMedia('(pointer:fine)').matches)c.requestPointerLock?.()
+};
+c.onclick=()=>{
+  if(active&&matchMedia('(pointer:fine)').matches)c.requestPointerLock?.()
+};
+document.addEventListener('mousemove',e=>{
+  if(document.pointerLockElement===c)a+=e.movementX*.0018
+});
+addEventListener('keydown',e=>{
+  const k=e.key.toLowerCase();if(['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright'].includes(k)){
+    e.preventDefault();keys.add(k)
+  }
+});
+addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()));
+addEventListener('blur',()=>keys.clear());
+document.querySelectorAll('[data-k]').forEach(b=>{
+  b.onpointerdown=e=>{
+    e.preventDefault();b.setPointerCapture(e.pointerId);keys.add(b.dataset.k)
+  };b.onpointerup=b.onpointercancel=()=>keys.delete(b.dataset.k)
+});
+function wall(x,y){
+  return map[Math.floor(y)]?.[Math.floor(x)]!==0
+}function free(x,y){
+  return [-.19*GRID,.19*GRID].every(dx=>[-.19*GRID,.19*GRID].every(dy=>!wall(x+dx,y+dy)))
+}
+function frame(t){
+  let dt=Math.min(.05,(t-last)/1000);
+  last=t;
+  const oldX=x,oldY=y;
+  if(active){
+    a+=((keys.has('arrowright')?1:0)-(keys.has('arrowleft')?1:0))*dt*1.2;
+    let f=(keys.has('w')||keys.has('arrowup')?1:0)-(keys.has('s')||keys.has('arrowdown')?1:0),s=(keys.has('d')?1:0)-(keys.has('a')?1:0),n=Math.hypot(f,s)||1;
+    let dx=(Math.cos(a)*f-Math.sin(a)*s)*dt*SPEED*GRID/n,dy=(Math.sin(a)*f+Math.cos(a)*s)*dt*SPEED*GRID/n;
+    if(free(x+dx,y))x+=dx;
+    if(free(x,y+dy))y+=dy;
+  }
+  const moved=Math.hypot(x-oldX,y-oldY)/GRID;
+  const walking=moved>1e-5;
+  if(walking)phase=(phase+moved/STEP_LENGTH*Math.PI*2)%(Math.PI*2);
+  walkBlend+=((walking?1:0)-walkBlend)*(1-Math.exp(-dt*7));
+  const targetBob=Math.sin(phase)*BOB_PIXELS*walkBlend;
+  bob+=(targetBob-bob)*(1-Math.exp(-dt*12));
+  const horizon=H/2+bob;
+  let grad=g.createLinearGradient(0,0,0,horizon);
+  grad.addColorStop(0,'#30332e');
+  grad.addColorStop(1,'#080908');
+  g.fillStyle=grad;
+  g.fillRect(0,0,W,horizon);
+  grad=g.createLinearGradient(0,horizon,0,H);
+  grad.addColorStop(0,'#080908');
+  grad.addColorStop(1,'#42443c');
+  g.fillStyle=grad;
+  g.fillRect(0,horizon,W,H-horizon);
+  // Texture del soffitto: proiezione prospettica sul piano orizzontale.
+  if(ceilingPixels){
+    const rows=Math.max(0,Math.min(H,Math.floor(horizon)));
+    if(rows){
+      const img=g.createImageData(W,rows),out=img.data,ca=Math.cos(a),sa=Math.sin(a);
+      for(let j=0;j<rows;j++){
+        const d=H*.15/Math.max(.001,horizon-j-.5),raw=d*GRID,shade=Math.exp(-d*.15)*.72;
+        let wx=(x+raw*(ca+sa*.72))/GRID,wy=(y+raw*(sa-ca*.72))/GRID;
+        const stepx=-raw*sa*1.44/W/GRID,stepy=raw*ca*1.44/W/GRID;
+        for(let i=0;i<W;i++){
+          const u=Math.floor(wx*256)&255,v=Math.floor(wy*256)&255,k=(v*256+u)*4,o=(j*W+i)*4;
+          out[o]=ceilingPixels[k]*shade;
+          out[o+1]=ceilingPixels[k+1]*shade;
+          out[o+2]=ceilingPixels[k+2]*shade;
+          out[o+3]=255;
+          wx+=stepx;
+          wy+=stepy;
+        }
+      }g.putImageData(img,0,0);
+    }
+  }
+  for(let i=0;i<W;i++){
+    let q=(2*i/W-1)*.72,rx=Math.cos(a)-Math.sin(a)*q,ry=Math.sin(a)+Math.cos(a)*q,mx=Math.floor(x),my=Math.floor(y),ddx=Math.abs(1/rx),ddy=Math.abs(1/ry),sx=rx<0?-1:1,sy=ry<0?-1:1,sdx=(rx<0?x-mx:mx+1-x)*ddx,sdy=(ry<0?y-my:my+1-y)*ddy,side=0;
+    for(let j=0;j<map.length*2;j++){
+      if(sdx<sdy){
+        sdx+=ddx;
+        mx+=sx;
+        side=0
+      }else{
+        sdy+=ddy;
+        my+=sy;
+        side=1
+      }if(map[my]?.[mx]!==0)break
+    }let raw=side?sdy-ddy:sdx-ddx,d=Math.max(.02,raw/GRID),h=H*.65/d,top=horizon-H*.15/d,u=(side?x+raw*rx:y+raw*ry)/GRID;
+    u-=Math.floor(u);
+    if(tex.complete&&tex.naturalWidth)g.drawImage(tex,Math.min(tex.width-1,Math.floor(u*tex.width)),0,1,tex.height,i,top,1,h);
+    else{
+      g.fillStyle='#77776a';
+      g.fillRect(i,top,1,h)
+    }g.fillStyle=`rgba(0,0,0,${Math.min(.94,1-Math.exp(-d*.15)+(side?.12:0))})`;
+    g.fillRect(i,top,1,h)
+  }g.fillStyle='#ffffff55';
+  g.fillRect(W/2-2,H/2,5,1);
+  g.fillRect(W/2,H/2-2,1,5);
+  requestAnimationFrame(frame)
+}requestAnimationFrame(frame);
+</script>
+</body>
+</html>
