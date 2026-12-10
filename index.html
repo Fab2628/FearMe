@@ -239,8 +239,15 @@ document.querySelector('#start').onclick=()=>{
 c.onclick=()=>{
   if(active&&matchMedia('(pointer:fine)').matches)c.requestPointerLock?.()
 };
-document.addEventListener('mousemove',e=>{
-  if(document.pointerLockElement===c)a+=e.movementX*.0018
+// Visuale verticale: sensibilita e limite in pixel interni.
+const LOOK_VERTICAL_SPEED = .65;
+const LOOK_VERTICAL_LIMIT = H * .38;
+let lookY = 0;
+document.addEventListener('mousemove', e => {
+  if (document.pointerLockElement !== c) return;
+  a += e.movementX * .0018;
+  lookY = Math.max(-LOOK_VERTICAL_LIMIT, Math.min(LOOK_VERTICAL_LIMIT,
+    lookY - e.movementY * LOOK_VERTICAL_SPEED * H / Math.max(1, c.clientHeight)));
 });
 addEventListener('keydown',e=>{
   const k=e.key.toLowerCase();if(['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright'].includes(k)){
@@ -276,7 +283,7 @@ function frame(t){
   walkBlend+=((walking?1:0)-walkBlend)*(1-Math.exp(-dt*7));
   const targetBob=Math.sin(phase)*BOB_PIXELS*walkBlend;
   bob+=(targetBob-bob)*(1-Math.exp(-dt*12));
-  const horizon=H/2+bob;
+  const horizon=H/2+bob+lookY;
   let grad=g.createLinearGradient(0,0,0,horizon);
   grad.addColorStop(0,'#30332e');
   grad.addColorStop(1,'#080908');
