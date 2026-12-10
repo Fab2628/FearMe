@@ -1,6 +1,38 @@
 <!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>FearMe</title><style>*{box-sizing:border-box}body{margin:0;background:#080908;color:#ddd;font:14px monospace;overflow:hidden}canvas{width:100vw;height:100dvh;display:block;image-rendering:pixelated}#intro{position:absolute;inset:0;display:grid;place-content:center;text-align:center;background:#0009;padding:24px}h1{font-size:clamp(48px,12vw,110px);letter-spacing:.15em;margin:0;color:#b9b9a5}button{background:#242722;color:#ddd;border:1px solid #777;padding:15px;font:inherit;cursor:pointer}#hud{position:absolute;top:15px;left:15px;pointer-events:none;letter-spacing:3px}#pad{position:absolute;bottom:20px;left:20px;right:20px;display:none;justify-content:space-between;touch-action:none}#pad button{font-size:22px;min-width:48px;user-select:none;touch-action:none}@media(pointer:coarse){#pad{display:flex}}</style></head><body><canvas id="view" width="640" height="360"></canvas><div id="hud">FEARME / 01</div><div id="intro"><h1>FEARME</h1><p>Esplora il corridoio.</p><p>WASD / frecce · Mouse · ESC per liberare il mouse</p><button id="start">ENTRA</button></div><div id="pad"><div><button data-k="w">↑</button><button data-k="s">↓</button></div><div><button data-k="arrowleft">↶</button><button data-k="arrowright">↷</button></div></div><script>
 const c=document.querySelector('canvas'),g=c.getContext('2d'),W=c.width,H=c.height;g.imageSmoothingEnabled=false;
-const map=Array.from({length:17},()=>Array(21).fill(1));function corridor(x,y,X,Y){for(let j=Math.min(y,Y);j<=Math.max(y,Y);j++)for(let i=Math.min(x,X);i<=Math.max(x,X);i++)map[j][i]=0}corridor(2,2,12,3);corridor(11,2,12,10);corridor(5,9,12,10);corridor(5,9,6,14);corridor(5,13,18,14);corridor(17,5,18,14);corridor(15,5,18,6);
+// Generazione casuale di un corridoio largo due caselle.
+const map=Array.from({length:41},()=>Array(41).fill(1));
+function generate(){
+  for(const row of map) row.fill(1);
+  let x=2,y=2,dx=1,dy=0;
+  const carve=(x,y)=>{for(let j=y;j<y+2;j++)for(let i=x;i<x+2;i++)map[j][i]=0;};
+  carve(x,y);
+  let turns=0;
+  for(let segment=0;segment<12;segment++){
+    const choices=segment===0?[[1,0]]:[[dy,-dx],[-dy,dx]];
+    let options=[];
+    for(const [vx,vy] of choices){
+      for(let len=4;len<=10;len++){
+        let ok=true;
+        for(let k=1;k<=len&&ok;k++){
+          const nx=x+vx*k,ny=y+vy*k;
+          if(nx<1||ny<1||nx+2>=41||ny+2>=41){ok=false;break;}
+          for(let j=ny-1;j<=ny+2;j++)for(let i=nx-1;i<=nx+2;i++){
+            if(map[j][i]===0 && !(Math.abs(i-x-.5)<=2.5&&Math.abs(j-y-.5)<=2.5))ok=false;
+          }
+        }
+        if(ok)options.push([vx,vy,len]);
+      }
+    }
+    if(!options.length)break;
+    const [vx,vy,len]=options[Math.floor(Math.random()*options.length)];
+    dx=vx;dy=vy;
+    for(let k=0;k<len;k++){x+=dx;y+=dy;carve(x,y);}
+    if(segment)turns++;
+  }
+  return turns;
+}
+for(let attempt=0;attempt<100;attempt++){if(generate()>=4)break;}
 let x=2.5,y=2.8,a=0,active=false,last=performance.now();const keys=new Set(),tex=new Image();tex.src='wall.webp';const intro=document.querySelector('#intro');document.querySelector('#start').onclick=()=>{active=true;intro.style.display='none';if(matchMedia('(pointer:fine)').matches)c.requestPointerLock?.()};c.onclick=()=>{if(active&&matchMedia('(pointer:fine)').matches)c.requestPointerLock?.()};document.addEventListener('mousemove',e=>{if(document.pointerLockElement===c)a+=e.movementX*.0025});addEventListener('keydown',e=>{const k=e.key.toLowerCase();if(['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright'].includes(k)){e.preventDefault();keys.add(k)}});addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()));addEventListener('blur',()=>keys.clear());document.querySelectorAll('[data-k]').forEach(b=>{b.onpointerdown=e=>{e.preventDefault();b.setPointerCapture(e.pointerId);keys.add(b.dataset.k)};b.onpointerup=b.onpointercancel=()=>keys.delete(b.dataset.k)});
 function wall(x,y){return map[Math.floor(y)]?.[Math.floor(x)]!==0}function free(x,y){return [-.19,.19].every(dx=>[-.19,.19].every(dy=>!wall(x+dx,y+dy)))}
 function frame(t){let dt=Math.min(.05,(t-last)/1000);last=t;if(active){a+=((keys.has('arrowright')?1:0)-(keys.has('arrowleft')?1:0))*dt*1.9;let f=(keys.has('w')||keys.has('arrowup')?1:0)-(keys.has('s')||keys.has('arrowdown')?1:0),s=(keys.has('d')?1:0)-(keys.has('a')?1:0),n=Math.hypot(f,s)||1;let dx=(Math.cos(a)*f-Math.sin(a)*s)*dt*2.5/n,dy=(Math.sin(a)*f+Math.cos(a)*s)*dt*2.5/n;if(free(x+dx,y))x+=dx;if(free(x,y+dy))y+=dy;}
