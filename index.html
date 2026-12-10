@@ -189,6 +189,17 @@ for(let j=1;j<coarse.length-1;j++)for(let i=1;i<coarse.length-1;i++)if(coarse[j]
   if(coarse[j][i+1]===0)openRect(cx,cy-r,cx+GRID,cy+r);
   if(coarse[j+1][i]===0)openRect(cx-r,cy,cx+r,cy+GRID);
 }
+// Pavimento: probabilita per casella, scelta una sola volta per mappa.
+const BLOOD_TILE_CHANCE = 0.08;
+const FLOOR_TILE_SIZE = 1;
+const bloodTiles = new Set();
+for (let j = 0; j < coarse.length; j++) {
+  for (let i = 0; i < coarse[j].length; i++) {
+    if (coarse[j][i] === 0 && Math.random() < BLOOD_TILE_CHANCE) {
+      bloodTiles.add(`${i},${j}`);
+    }
+  }
+}
 map=fine;
 let x=startX*GRID,y=startY*GRID,a=0,active=false,last=performance.now(),phase=0,bob=0,walkBlend=0;
 const keys=new Set(),tex=new Image();
@@ -203,6 +214,22 @@ ceiling.onload=()=>{
   ceilingPixels=ctx.getImageData(0,0,256,256).data;
 };
 ceiling.src='ceiling.webp';
+// Carica le due texture del pavimento.
+function loadFloorTexture(src) {
+  const texture = { pixels: null };
+  const image = new Image();
+  image.onload = () => {
+    const tile = document.createElement('canvas');
+    tile.width = tile.height = 256;
+    const ctx = tile.getContext('2d');
+    ctx.drawImage(image, 0, 0, 256, 256);
+    texture.pixels = ctx.getImageData(0, 0, 256, 256).data;
+  };
+  image.src = src;
+  return texture;
+}
+const floor = loadFloorTexture('floor.webp');
+const floorBlood = loadFloorTexture('floor_blood.webp');
 const intro=document.querySelector('#intro');
 document.querySelector('#start').onclick=()=>{
   active=true;
@@ -260,6 +287,43 @@ function frame(t){
   grad.addColorStop(1,'#42443c');
   g.fillStyle=grad;
   g.fillRect(0,horizon,W,H-horizon);
+  // Pavimento prospettico: le macchie restano ferme nel mondo.
+  if (floor.pixels) {
+    const first = Math.max(0, Math.ceil(horizon));
+    const rows = H - first;
+    if (rows > 0) {
+      const img = g.createImageData(W, rows);
+      const out = img.data;
+      const ca = Math.cos(a), sa = Math.sin(a);
+      for (let j = first; j < H; j++) {
+        const d = H * .50 / Math.max(.001, j + .5 - horizon);
+        const shade = Math.exp(-d * .15) * .85;
+        let wx = x / GRID + d * (ca + sa * .72);
+        let wy = y / GRID + d * (sa - ca * .72);
+        const stepX = -d * sa * 1.44 / W;
+        const stepY = d * ca * 1.44 / W;
+        let prevX = NaN, prevY = NaN, pixels = floor.pixels;
+        for (let i = 0; i < W; i++) {
+          const tx = Math.floor(wx), ty = Math.floor(wy);
+          if (tx !== prevX || ty !== prevY) {
+            pixels = bloodTiles.has(`${tx},${ty}`) && floorBlood.pixels
+              ? floorBlood.pixels : floor.pixels;
+            prevX = tx; prevY = ty;
+          }
+          const u = Math.floor(wx / FLOOR_TILE_SIZE * 256) & 255;
+          const v = Math.floor(wy / FLOOR_TILE_SIZE * 256) & 255;
+          const k = (v * 256 + u) * 4;
+          const o = ((j - first) * W + i) * 4;
+          out[o] = pixels[k] * shade;
+          out[o + 1] = pixels[k + 1] * shade;
+          out[o + 2] = pixels[k + 2] * shade;
+          out[o + 3] = 255;
+          wx += stepX; wy += stepY;
+        }
+      }
+      g.putImageData(img, 0, first);
+    }
+  }
   // Texture del soffitto: proiezione prospettica sul piano orizzontale.
   if(ceilingPixels){
     const rows=Math.max(0,Math.min(H,Math.floor(horizon)));
