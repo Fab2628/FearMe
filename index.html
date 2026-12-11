@@ -84,7 +84,8 @@ display:flex}
 <button data-k="arrowright">↷</button>
 </div>
 </div><script>
-const c=document.querySelector('canvas'),g=c.getContext('2d'),W=c.width,H=c.height;
+const c=document.querySelector('canvas'),g=c.getContext('2d');
+let W=c.width,H=c.height;
 g.imageSmoothingEnabled=false;
 // Generazione procedurale: partenza centrale, larghezza minima e lunghezze variabili.
 const rand=(lo,hi)=>lo+Math.floor(Math.random()*(hi-lo+1));
@@ -192,11 +193,11 @@ for(let j=1;j<coarse.length-1;j++)for(let i=1;i<coarse.length-1;i++)if(coarse[j]
 // Pavimento: probabilita per casella, scelta una sola volta per mappa.
 const BLOOD_TILE_CHANCE = 0.08;
 const FLOOR_TILE_SIZE = 1;
-const bloodTiles = new Set();
+const bloodTiles = Array.from({length:coarse.length},()=>new Uint8Array(coarse.length));
 for (let j = 0; j < coarse.length; j++) {
   for (let i = 0; i < coarse[j].length; i++) {
     if (coarse[j][i] === 0 && Math.random() < BLOOD_TILE_CHANCE) {
-      bloodTiles.add(`${i},${j}`);
+      bloodTiles[j][i]=1;
     }
   }
 }
@@ -291,13 +292,55 @@ const LIGHT_OFFSET = .16;
 const LIGHT_POWER = .95;
 let lightX, lightY, lightZ;
 function localLight(wx, wy, z) {
-  const distance = Math.hypot(wx-lightX, wy-lightY, z-lightZ);
+  const dx=wx-lightX,dy=wy-lightY,dz=z-lightZ;
+  const squared=dx*dx+dy*dy+dz*dz;
+  if(squared>=LIGHT_RANGE*LIGHT_RANGE)return 0;
+  const distance=Math.sqrt(squared);
   const falloff = Math.max(0, 1-distance/LIGHT_RANGE);
-  return LIGHT_POWER * falloff * falloff / (1 + .35*distance*distance);
+  return LIGHT_POWER * falloff * falloff / (1 + .35*squared);
 }
 // Renderer 3D: raggi inclinati, intersezione con pareti e piani.
 let wallPixels = null;
-const renderImage = g.createImageData(W, H);
+// PRESTAZIONI: risoluzione interna adattiva, senza cambiare il campo visivo.
+const RENDER_LEVELS = [320, 400, 480, 640];
+let renderLevel = 2, renderAverage = 16, qualityFrames = 0;
+let renderImage;
+function resizeRender() {
+  W = RENDER_LEVELS[renderLevel]; H = W * 9 / 16;
+  c.width = W; c.height = H;
+  g.imageSmoothingEnabled = false;
+  renderImage = g.createImageData(W,H);
+}
+resizeRender();
+function adjustQuality(ms) {
+  renderAverage += (ms-renderAverage)*.08;
+  if (++qualityFrames < 45) return;
+  qualityFrames=0;
+  const next = renderAverage > 20 ? Math.max(0,renderLevel-1) :
+    renderAverage < 10 ? Math.min(RENDER_LEVELS.length-1,renderLevel+1) : renderLevel;
+  if(next!==renderLevel){renderLevel=next;resizeRender();}
+}
+// ZOPPIA: si esaurisce con la distanza realmente percorsa.
+const LIMP_STEPS = 7;
+const LIMP_SPEED_FACTOR = .72;
+const LIMP_TILT = .018;
+const LIMP_DIP = .018;
+let limpDistance=0, limpRoll=0, limpDip=0;
+function shaftHit(px,py,eye,rx,ry,rz,entry,o,out) {
+  const bx=px+entry*rx, by=py+entry*ry;
+  const tx=Math.abs(rx)>1e-9 ? entry+(spawnX+(rx>0?SPAWN_HOLE_HALF:-SPAWN_HOLE_HALF)-bx)/rx : Infinity;
+  const ty=Math.abs(ry)>1e-9 ? entry+(spawnY+(ry>0?SPAWN_HOLE_HALF:-SPAWN_HOLE_HALF)-by)/ry : Infinity;
+  const t=Math.min(tx,ty), z=eye+t*rz;
+  if(!Number.isFinite(t)||t<entry||z<.15||z>SPAWN_DROP_HEIGHT+2)return false;
+  const wx=px+t*rx, wy=py+t*ry;
+  const u=(tx<ty?wy-spawnY:wx-spawnX)/(2*SPAWN_HOLE_HALF)+.5;
+  const k=((Math.floor(-z/SHAFT_TILE_HEIGHT*256)&255)*256+(Math.floor(u*256)&255))*4;
+  const shade=Math.max(spawning?SHAFT_LIGHT_MIN:0,localLight(wx,wy,z))*(tx<ty?1:.85);
+  out[o]=(wallPixels?wallPixels[k]:119)*shade;
+  out[o+1]=(wallPixels?wallPixels[k+1]:119)*shade;
+  out[o+2]=(wallPixels?wallPixels[k+2]:106)*shade;
+  return true;
+}
 function renderScene() {
   if (!wallPixels && tex.complete && tex.naturalWidth) {
     const tile = document.createElement('canvas');
@@ -309,40 +352,22 @@ function renderScene() {
   const ca = Math.cos(a), sa = Math.sin(a);
   const cp = Math.cos(lookY), sp = Math.sin(lookY);
   const px = x / GRID, py = y / GRID;
-  const eye = spawnEye + bob / H * .5;
+  const eye = spawnEye + bob / 360 * .5 - limpDip;
+  const cr=Math.cos(limpRoll), sr=Math.sin(limpRoll);
   const out = renderImage.data;
   for (let j = 0; j < H; j++) {
-    const v = (H / 2 - j - .5) / H;
-    const forward = cp - v * sp;
-    const rz = sp + v * cp;
-    const planeZ = rz > 0 ? .15 : -.50;
-    const planeT = Math.abs(rz) > 1e-9 ? (planeZ-eye)/rz : Infinity;
+    const rowV = (H / 2 - j - .5) / H;
     for (let i = 0; i < W; i++) {
-      const q = (2*(i+.5)/W-1)*.72;
+      const colQ = (2*(i+.5)/W-1)*.72;
+      const q=colQ*cr-rowV*sr, v=rowV*cr+colQ*sr;
+      const forward=cp-v*sp, rz=sp+v*cp;
+      const planeZ=rz>0?.15:-.50;
+      const planeT=Math.abs(rz)>1e-9?(planeZ-eye)/rz:Infinity;
       const rx = ca*forward-sa*q, ry = sa*forward+ca*q;
       const o=(j*W+i)*4;
       out[o]=out[o+1]=out[o+2]=0; out[o+3]=255;
-      // Pozzo verticale: pareti metalliche ripetute lungo tutta la caduta.
-      // Intersezione con le quattro facce interne del pozzo.
-      if (eye > .15) {
-        const begin = 0;
-        const bx = px+begin*rx, by = py+begin*ry;
-        const hitX = Math.abs(rx)>1e-9 ? begin+(spawnX+(rx>0?SPAWN_HOLE_HALF:-SPAWN_HOLE_HALF)-bx)/rx : Infinity;
-        const hitY = Math.abs(ry)>1e-9 ? begin+(spawnY+(ry>0?SPAWN_HOLE_HALF:-SPAWN_HOLE_HALF)-by)/ry : Infinity;
-        const hit = Math.min(hitX,hitY);
-        const z = eye+hit*rz;
-        if (Number.isFinite(hit) && hit>=begin && z>.15 && z<SPAWN_DROP_HEIGHT+2) {
-          const wx=px+hit*rx, wy=py+hit*ry;
-          const u=(hitX<hitY ? wy-spawnY : wx-spawnX)/(2*SPAWN_HOLE_HALF)+.5;
-          const vv=Math.floor(-z/SHAFT_TILE_HEIGHT*256)&255;
-          const k=(vv*256+(Math.floor(u*256)&255))*4;
-          const shade=Math.max(spawning?SHAFT_LIGHT_MIN:0,localLight(wx,wy,z))*(hitX<hitY?1:.85);
-          out[o]=(wallPixels?wallPixels[k]:119)*shade;
-          out[o+1]=(wallPixels?wallPixels[k+1]:119)*shade;
-          out[o+2]=(wallPixels?wallPixels[k+2]:106)*shade;
-          continue;
-        }
-      }
+      // Il pozzo resta geometria visibile anche dopo l'atterraggio.
+      if (eye > .15 && shaftHit(px,py,eye,rx,ry,rz,0,o,out)) continue;
       // Sopra il soffitto, solo i raggi che attraversano il foro entrano nel corridoio.
       let entry=0;
       if (eye > .15) {
@@ -359,7 +384,7 @@ function renderScene() {
       let ty = entry+(ry < 0 ? gy-my : my+1-gy)*dy;
       let t = planeT, side = -1;
       // Oltre il raggio della lampada non serve cercare superfici.
-      const limit = Math.min(planeT, (LIGHT_RANGE+Math.abs(LIGHT_OFFSET)+1)/Math.hypot(rx,ry,rz));
+      const limit = Math.min(planeT, (LIGHT_RANGE+Math.abs(LIGHT_OFFSET)+1)/Math.sqrt(rx*rx+ry*ry+rz*rz));
       while (Math.min(tx,ty) < limit) {
         let hit, axis;
         if (tx < ty) { hit=tx; tx+=dx; mx+=sx; axis=0; }
@@ -368,7 +393,10 @@ function renderScene() {
       }
       if (!Number.isFinite(t) || t > limit) continue;
       const wx=px+t*rx, wy=py+t*ry, z=eye+t*rz;
-      if (side < 0 && rz > 0 && insideSpawnHole(wx,wy)) continue;
+      if (side < 0 && rz > 0 && insideSpawnHole(wx,wy)) {
+        shaftHit(px,py,eye,rx,ry,rz,t,o,out);
+        continue;
+      }
       let pixels, u, vv, shade;
       if (side >= 0) {
         pixels=wallPixels;
@@ -376,7 +404,7 @@ function renderScene() {
         vv=Math.max(0,Math.min(255,Math.floor((.15-z)/.65*256)));
         shade=localLight(wx,wy,z)*(side ? .85 : 1);
       } else {
-        pixels=rz>0 ? ceilingPixels : (bloodTiles.has(`${Math.floor(wx)},${Math.floor(wy)}`) && floorBlood.pixels ? floorBlood.pixels : floor.pixels);
+        pixels=rz>0 ? ceilingPixels : (bloodTiles[Math.floor(wy)]?.[Math.floor(wx)] && floorBlood.pixels ? floorBlood.pixels : floor.pixels);
         u=wx/(rz>0?1:FLOOR_TILE_SIZE);
         vv=Math.floor(wy/(rz>0?1:FLOOR_TILE_SIZE)*256)&255;
         shade=localLight(wx,wy,planeZ)*(rz>0?.72:.85);
@@ -391,7 +419,7 @@ function renderScene() {
   g.putImageData(renderImage,0,0);
 }
 function frame(t){
-  let dt=Math.min(.05,(t-last)/1000);
+  let dt=Math.min(.1,(t-last)/1000);
   last=t;
   const oldX=x,oldY=y;
   if (spawning) {
@@ -402,29 +430,40 @@ function frame(t){
       const p=Math.min(1,(spawnTime-fallDuration)/SPAWN_LANDING_TIME);
       spawnEye=-.035*Math.sin(Math.PI*p);
       lookY=-.65*(1-p*p*(3-2*p));
-      if (p>=1) { spawning=false; spawnEye=0; lookY=0; }
+      if (p>=1) { spawning=false; spawnEye=0; lookY=0; limpDistance=LIMP_STEPS*STEP_LENGTH; }
     }
   }
   if(active && !spawning){
     a+=((keys.has('arrowright')?1:0)-(keys.has('arrowleft')?1:0))*dt*1.2;
     let f=(keys.has('w')||keys.has('arrowup')?1:0)-(keys.has('s')||keys.has('arrowdown')?1:0),s=(keys.has('d')?1:0)-(keys.has('a')?1:0),n=Math.hypot(f,s)||1;
-    let dx=(Math.cos(a)*f-Math.sin(a)*s)*dt*SPEED*GRID/n,dy=(Math.sin(a)*f+Math.cos(a)*s)*dt*SPEED*GRID/n;
+    const speed=SPEED*(1-(1-LIMP_SPEED_FACTOR)*Math.min(1,limpDistance/STEP_LENGTH));
+    let dx=(Math.cos(a)*f-Math.sin(a)*s)*dt*speed*GRID/n,dy=(Math.sin(a)*f+Math.cos(a)*s)*dt*speed*GRID/n;
     if(free(x+dx,y))x+=dx;
     if(free(x,y+dy))y+=dy;
   }
   const moved=Math.hypot(x-oldX,y-oldY)/GRID;
   const walking=moved>1e-5;
-  if(walking)phase=(phase+moved/STEP_LENGTH*Math.PI*2)%(Math.PI*2);
+  if(walking){
+    phase=(phase+moved/STEP_LENGTH*Math.PI*2)%(Math.PI*4);
+    limpDistance=Math.max(0,limpDistance-moved);
+  }
+  const limpStrength=Math.min(1,limpDistance/(STEP_LENGTH*2))*(walking?1:0);
+  const ease=1-Math.exp(-dt*10);
+  limpRoll+=(Math.sin(phase/2)*LIMP_TILT*limpStrength-limpRoll)*ease;
+  limpDip+=(Math.max(0,Math.sin(phase/2))*LIMP_DIP*limpStrength-limpDip)*ease;
   walkBlend+=((walking?1:0)-walkBlend)*(1-Math.exp(-dt*7));
   const targetBob=Math.sin(phase)*BOB_PIXELS*walkBlend;
   bob+=(targetBob-bob)*(1-Math.exp(-dt*12));
   lightX = x/GRID - Math.sin(a)*LIGHT_OFFSET;
   lightY = y/GRID + Math.cos(a)*LIGHT_OFFSET;
   lightZ = spawnEye + .08;
+  const renderStart=performance.now();
   renderScene();
+  const renderMs=performance.now()-renderStart;
   g.fillStyle='#ffffff55';
   g.fillRect(W/2-2,H/2,5,1);
   g.fillRect(W/2,H/2-2,1,5);
+  adjustQuality(renderMs);
   requestAnimationFrame(frame)
 }requestAnimationFrame(frame);
 </script>
