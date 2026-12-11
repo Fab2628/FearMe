@@ -65,10 +65,10 @@ display:flex}
 #prompt{position:absolute;bottom:24%;left:0;right:0;text-align:center;pointer-events:none;text-shadow:0 2px 4px #000;font-size:16px}
 #reader{position:absolute;inset:0;background:#000b;display:grid;place-items:center;padding:20px}
 #reader[hidden]{display:none}
-#paper{width:min(650px,90vw);min-height:220px;padding:clamp(24px,6vw,65px);background:#b89a65 url(note.webp) center/100% 100%;color:#302016;font:clamp(18px,3vw,27px) Georgia,serif;line-height:1.45;box-shadow:0 10px 50px #000}
+#paper{width:min(650px,90vw);min-height:220px;padding:clamp(24px,6vw,65px);background:#b89a65 url(note.webp) center/100% 100%;color:#302016;font:clamp(18px,3vw,27px) Georgia,serif;line-height:1.45;box-shadow:0 10px 50px #000;isolation:isolate;position:relative}
 @font-face{font-family:FirstTimeWriting;src:url("FirstTimeWriting!.ttf") format("truetype");font-weight:normal;font-style:normal;font-display:swap}
-#noteText{font-family:FirstTimeWriting,cursive;font-size:clamp(24px,4.5vw,39px);line-height:1.35;color:#49301f;mix-blend-mode:multiply;opacity:.82;overflow-wrap:break-word;filter:blur(.12px)}
-#closeNote{display:block;margin:24px auto 0}
+#noteText{margin:calc(-1 * clamp(24px,6vw,65px));padding:clamp(24px,6vw,65px);min-height:220px;box-sizing:border-box;font-family:FirstTimeWriting,cursive;font-size:clamp(24px,4.5vw,39px);line-height:1.35;color:#503b2b;mix-blend-mode:multiply;opacity:.88;overflow-wrap:break-word;filter:blur(.22px);text-shadow:.35px .25px .7px #684a3540;mask-image:url(note.webp);mask-mode:luminance;mask-size:100% 100%;mask-repeat:no-repeat}
+
 #darkness{position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at center,transparent 0%,#000 85%);opacity:0}
 #death{position:absolute;inset:0;background:#000;display:grid;place-content:center;text-align:center;gap:16px;z-index:10}
 #death[hidden]{display:none}
@@ -78,11 +78,11 @@ display:flex}
 <canvas id="view" width="640" height="360">
 </canvas>
 <div id="darkness"></div><div id="death" hidden><h1>GAME OVER</h1><p id="deathReason"></p><button onclick="location.reload()">RIPROVA</button></div><div id="hud">FEARME / 01</div>
-<div id="prompt" hidden></div><div id="reader" hidden><div id="paper"><div id="noteText"></div><button id="closeNote">CHIUDI [E]</button></div></div>
+<div id="prompt" hidden></div><div id="reader" hidden><div id="paper"><div id="noteText"></div></div></div>
 <div id="intro">
 <h1>FEARME</h1>
-<p id="version" style="color:#999;letter-spacing:3px;margin:6px 0 16px">VERSIONE 1.0.9</p>
-<p style="color:#888;margin:0 0 12px">Nuova grafia originale dei biglietti.</p>
+<p id="version" style="color:#999;letter-spacing:3px;margin:6px 0 16px">VERSIONE 1.1.0</p>
+<p style="color:#888;margin:0 0 12px">Inchiostro integrato nella carta e lettura senza pulsanti.</p>
 <p>Esplora il corridoio.</p>
 <p>WASD / frecce · Mouse · SHIFT sprint · ESC per liberare il mouse</p>
 <button id="start">ENTRA</button>
@@ -379,7 +379,7 @@ function interact(){
  if(!active||spawning||exiting||!targetNote)return;
  reading=true;targetNote.read=true;keys.clear();promptEl.hidden=true;writeChildNote(targetNote.text);reader.hidden=false;document.exitPointerLock?.();
 }
-document.querySelector('#closeNote').onclick=interact;
+reader.addEventListener('click',()=>{if(reading)interact();});
 function updateNoteTarget(){
  targetNote=null;
  if(active&&!spawning&&!exiting&&!reading){
