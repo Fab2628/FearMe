@@ -230,9 +230,26 @@ function loadFloorTexture(src) {
 }
 const floor = loadFloorTexture('floor.webp');
 const floorBlood = loadFloorTexture('floor_blood.webp');
+// SPAWN: caduta verticale attraverso un'apertura nel soffitto.
+const SPAWN_DROP_HEIGHT = 3.0;
+const SPAWN_GRAVITY = 9.81;
+const SPAWN_HOLE_HALF = .26;
+const SPAWN_LANDING_TIME = .40;
+const spawnX = startX, spawnY = startY;
+let spawnTime = 0, spawnEye = 0, spawning = false;
+const fallDuration = Math.sqrt(2 * SPAWN_DROP_HEIGHT / SPAWN_GRAVITY);
+function insideSpawnHole(wx, wy) {
+  return Math.abs(wx-spawnX) < SPAWN_HOLE_HALF && Math.abs(wy-spawnY) < SPAWN_HOLE_HALF;
+}
 const intro=document.querySelector('#intro');
 document.querySelector('#start').onclick=()=>{
+  if (active) return;
   active=true;
+  spawning=true;
+  spawnTime=0;
+  spawnEye=SPAWN_DROP_HEIGHT;
+  lookY=-.65;
+  keys.clear();
   intro.style.display='none';
   if(matchMedia('(pointer:fine)').matches)c.requestPointerLock?.()
 };
@@ -244,7 +261,7 @@ const LOOK_VERTICAL_SPEED = .0018;
 const LOOK_VERTICAL_LIMIT = Math.PI / 2;
 let lookY = 0;
 document.addEventListener('mousemove', e => {
-  if (document.pointerLockElement !== c) return;
+  if (document.pointerLockElement !== c || spawning) return;
   a += e.movementX * .0018;
   lookY = Math.max(-LOOK_VERTICAL_LIMIT, Math.min(LOOK_VERTICAL_LIMIT,
     lookY - e.movementY * LOOK_VERTICAL_SPEED));
@@ -270,9 +287,9 @@ function wall(x,y){
 const LIGHT_RANGE = 2.8;
 const LIGHT_OFFSET = .16;
 const LIGHT_POWER = .95;
-let lightX, lightY;
+let lightX, lightY, lightZ;
 function localLight(wx, wy, z) {
-  const distance = Math.hypot(wx-lightX, wy-lightY, z-.08);
+  const distance = Math.hypot(wx-lightX, wy-lightY, z-lightZ);
   const falloff = Math.max(0, 1-distance/LIGHT_RANGE);
   return LIGHT_POWER * falloff * falloff / (1 + .35*distance*distance);
 }
@@ -290,7 +307,7 @@ function renderScene() {
   const ca = Math.cos(a), sa = Math.sin(a);
   const cp = Math.cos(lookY), sp = Math.sin(lookY);
   const px = x / GRID, py = y / GRID;
-  const eye = bob / H * .5;
+  const eye = spawnEye + bob / H * .5;
   const out = renderImage.data;
   for (let j = 0; j < H; j++) {
     const v = (H / 2 - j - .5) / H;
@@ -301,11 +318,22 @@ function renderScene() {
     for (let i = 0; i < W; i++) {
       const q = (2*(i+.5)/W-1)*.72;
       const rx = ca*forward-sa*q, ry = sa*forward+ca*q;
-      let mx = Math.floor(x), my = Math.floor(y);
+      const o=(j*W+i)*4;
+      out[o]=out[o+1]=out[o+2]=0; out[o+3]=255;
+      // Sopra il soffitto, solo i raggi che attraversano il foro entrano nel corridoio.
+      let entry=0;
+      if (eye > .15) {
+        if (rz >= -1e-9) continue;
+        entry=(.15-eye)/rz;
+        if (!insideSpawnHole(px+entry*rx,py+entry*ry)) continue;
+        entry+=1e-7;
+      }
+      const gx=x+entry*rx*GRID, gy=y+entry*ry*GRID;
+      let mx = Math.floor(gx), my = Math.floor(gy);
       const dx = 1/(Math.abs(rx)*GRID), dy = 1/(Math.abs(ry)*GRID);
       const sx = rx < 0 ? -1 : 1, sy = ry < 0 ? -1 : 1;
-      let tx = (rx < 0 ? x-mx : mx+1-x)*dx;
-      let ty = (ry < 0 ? y-my : my+1-y)*dy;
+      let tx = entry+(rx < 0 ? gx-mx : mx+1-gx)*dx;
+      let ty = entry+(ry < 0 ? gy-my : my+1-gy)*dy;
       let t = planeT, side = -1;
       // Oltre il raggio della lampada non serve cercare superfici.
       const limit = Math.min(planeT, (LIGHT_RANGE+Math.abs(LIGHT_OFFSET)+1)/Math.hypot(rx,ry,rz));
@@ -315,16 +343,15 @@ function renderScene() {
         else { hit=ty; ty+=dy; my+=sy; axis=1; }
         if (map[my]?.[mx] !== 0) { t=hit; side=axis; break; }
       }
-      const o=(j*W+i)*4;
-      out[o]=out[o+1]=out[o+2]=0; out[o+3]=255;
       if (!Number.isFinite(t) || t > limit) continue;
       const wx=px+t*rx, wy=py+t*ry, z=eye+t*rz;
+      if (side < 0 && rz > 0 && insideSpawnHole(wx,wy)) continue;
       let pixels, u, vv, shade;
       if (side >= 0) {
         pixels=wallPixels;
         u=side ? wx : wy;
         vv=Math.max(0,Math.min(255,Math.floor((.15-z)/.65*256)));
-        shade=localLight(wx,wy,0)*(side ? .85 : 1);
+        shade=localLight(wx,wy,z)*(side ? .85 : 1);
       } else {
         pixels=rz>0 ? ceilingPixels : (bloodTiles.has(`${Math.floor(wx)},${Math.floor(wy)}`) && floorBlood.pixels ? floorBlood.pixels : floor.pixels);
         u=wx/(rz>0?1:FLOOR_TILE_SIZE);
@@ -344,7 +371,18 @@ function frame(t){
   let dt=Math.min(.05,(t-last)/1000);
   last=t;
   const oldX=x,oldY=y;
-  if(active){
+  if (spawning) {
+    spawnTime += dt;
+    if (spawnTime < fallDuration) {
+      spawnEye = Math.max(0, SPAWN_DROP_HEIGHT - .5*SPAWN_GRAVITY*spawnTime*spawnTime);
+    } else {
+      const p=Math.min(1,(spawnTime-fallDuration)/SPAWN_LANDING_TIME);
+      spawnEye=-.035*Math.sin(Math.PI*p);
+      lookY=-.65*(1-p*p*(3-2*p));
+      if (p>=1) { spawning=false; spawnEye=0; lookY=0; }
+    }
+  }
+  if(active && !spawning){
     a+=((keys.has('arrowright')?1:0)-(keys.has('arrowleft')?1:0))*dt*1.2;
     let f=(keys.has('w')||keys.has('arrowup')?1:0)-(keys.has('s')||keys.has('arrowdown')?1:0),s=(keys.has('d')?1:0)-(keys.has('a')?1:0),n=Math.hypot(f,s)||1;
     let dx=(Math.cos(a)*f-Math.sin(a)*s)*dt*SPEED*GRID/n,dy=(Math.sin(a)*f+Math.cos(a)*s)*dt*SPEED*GRID/n;
@@ -359,6 +397,7 @@ function frame(t){
   bob+=(targetBob-bob)*(1-Math.exp(-dt*12));
   lightX = x/GRID - Math.sin(a)*LIGHT_OFFSET;
   lightY = y/GRID + Math.cos(a)*LIGHT_OFFSET;
+  lightZ = spawnEye + .08;
   renderScene();
   g.fillStyle='#ffffff55';
   g.fillRect(W/2-2,H/2,5,1);
