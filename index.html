@@ -76,8 +76,8 @@ display:flex}
 <div id="prompt" hidden></div><div id="reader" hidden><div id="paper"><div id="noteText"></div><button id="closeNote">CHIUDI [E]</button></div></div>
 <div id="intro">
 <h1>FEARME</h1>
-<p id="version" style="color:#999;letter-spacing:3px;margin:6px 0 16px">VERSIONE 1.0.4</p>
-<p style="color:#888;margin:0 0 12px">Biglietti inquietanti e interazione con E.</p>
+<p id="version" style="color:#999;letter-spacing:3px;margin:6px 0 16px">VERSIONE 1.0.5</p>
+<p style="color:#888;margin:0 0 12px">Biglietti sui muri, zoppia rallentata e debug O.</p>
 <p>Esplora il corridoio.</p>
 <p>WASD / frecce · Mouse · ESC per liberare il mouse</p>
 <button id="start">ENTRA</button>
@@ -100,7 +100,7 @@ const rand=(lo,hi)=>lo+Math.floor(Math.random()*(hi-lo+1));
 let map, startX,startY, endX,endY, bloodTiles;
 const MAX_LEVEL=3;
 let level=1;
-let notes=[], noteGrid=[], reading=false, targetNote=null;
+let notes=[], noteGrid=[], noteCursor=0, reading=false, targetNote=null;
 const messages=[
 'Non sono solo. Quando mi fermo, sento ancora dei passi.',
 'Non rispondere se senti qualcuno chiamarti per nome.',
@@ -116,7 +116,7 @@ const messages=[
 'Non tornare indietro. Ti prego.' ];
 const usedMessages=new Set();
 function placeNotes(coarse){
- notes=[];noteGrid=Array.from({length:coarse.length},()=>[]);
+ notes=[];noteCursor=0;noteGrid=Array.from({length:coarse.length},()=>[]);
  const candidates=[];
  for(let j=1;j<coarse.length-1;j++)for(let i=1;i<coarse.length-1;i++)if(coarse[j][i]===0 && Math.hypot(i+.5-startX,j+.5-startY)>2 && Math.hypot(i+.5-endX,j+.5-endY)>2)candidates.push([i,j]);
  const count=rand(3,4);
@@ -124,7 +124,10 @@ function placeNotes(coarse){
  const [i,j]=candidates.splice(rand(0,candidates.length-1),1)[0];
  if(notes.some(n=>Math.hypot(n.x-i-.5,n.y-j-.5)<3))continue;
  const available=messages.filter(m=>!usedMessages.has(m));const text=available.length?available[rand(0,available.length-1)]:messages[rand(0,messages.length-1)];usedMessages.add(text);
- const n={x:i+.5,y:j+.5,text,read:false};notes.push(n);noteGrid[j][i]=n;
+ const sides=[[1,0],[-1,0],[0,1],[0,-1]].filter(([dx,dy])=>coarse[j+dy][i+dx]!==0);
+ if(!sides.length)continue;
+ const [dx,dy]=sides[rand(0,sides.length-1)];
+ const n={x:i+.5+dx*.3,y:j+.5+dy*.3,cx:i+.5,cy:j+.5,dx,dy,text,read:false};notes.push(n);noteGrid[j][i]=n;
  }
 }
 
@@ -332,6 +335,7 @@ addEventListener('keydown',e=>{
   const k=e.key.toLowerCase();
   if(k==='e'||(reading&&k==='escape')){e.preventDefault();if(!e.repeat)interact();return;}
   if(reading)return;
+  if(k==='o'){e.preventDefault();if(!e.repeat)debugNote();return;}
   if(k==='p'){e.preventDefault();if(!e.repeat)debugTeleport();return;}
   if(['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright'].includes(k)){
     e.preventDefault();keys.add(k)
@@ -356,7 +360,7 @@ function updateNoteTarget(){
  if(active&&!spawning&&!exiting&&!reading){
  const px=x/GRID,py=y/GRID,ca=Math.cos(a),sa=Math.sin(a);
  for(const n of notes){const dx=n.x-px,dy=n.y-py,d=Math.hypot(dx,dy);if(d>.85|| (d>.22&&(dx*ca+dy*sa)/d<.35))continue;
- let clear=true;for(let t=.1;t<d;t+=.1)if(wall((px+dx*t/d)*GRID,(py+dy*t/d)*GRID)){clear=false;break;}
+ let clear=true;for(let t=.1;t<d-.015;t+=.1)if(wall((px+dx*t/d)*GRID,(py+dy*t/d)*GRID)){clear=false;break;}
  if(clear&&(!targetNote||d<Math.hypot(targetNote.x-px,targetNote.y-py)))targetNote=n;
  }
  }
@@ -368,6 +372,15 @@ function wall(x,y){
   return [-.19*GRID,.19*GRID].every(dx=>[-.19*GRID,.19*GRID].every(dy=>!wall(x+dx,y+dy)))
 }
 // DEBUG: P porta davanti al foro di uscita, senza attivare la caduta.
+function debugNote(){
+ if(!active||spawning||exiting||reading||!notes.length)return;
+ for(let k=0;k<notes.length;k++){
+ const n=notes[noteCursor++%notes.length];
+ if(!free(n.cx*GRID,n.cy*GRID))continue;
+ x=n.cx*GRID;y=n.cy*GRID;a=Math.atan2(n.dy,n.dx);lookY=-.12;
+ keys.clear();phase=bob=walkBlend=limpRoll=limpDip=0;updateNoteTarget();return;
+ }
+}
 function debugTeleport(){
   if(!active || spawning || exiting || level>=MAX_LEVEL)return;
   for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){
@@ -414,7 +427,7 @@ function adjustQuality(ms) {
 }
 // ZOPPIA: si esaurisce con la distanza realmente percorsa.
 const LIMP_STEPS = 7;
-const LIMP_SPEED_FACTOR = .72;
+const LIMP_SPEED_FACTOR = .50;
 const LIMP_TILT = .018;
 const LIMP_DIP = .018;
 let limpDistance=0, limpRoll=0, limpDip=0;
@@ -510,11 +523,13 @@ function renderScene() {
         vv=Math.floor(wy/(rz>0?1:FLOOR_TILE_SIZE)*256)&255;
         shade=localLight(wx,wy,planeZ)*(rz>0?.72:.85);
       }
-      if(side<0 && rz<0){
- const n=noteGrid[Math.floor(wy)]?.[Math.floor(wx)];
- if(n && Math.abs(wx-n.x)<.16 && Math.abs(wy-n.y)<.10){
- const nu=Math.min(255,Math.floor((wx-n.x+.16)/.32*256)),nv=Math.min(255,Math.floor((wy-n.y+.10)/.20*256));
- const nk=(nv*256+nu)*4, np=noteTexture.pixels;
+      if(side>=0){
+ const nx=wx+ (side===0?sx*.00001:0), ny=wy+(side===1?sy*.00001:0);
+ const n=noteGrid[Math.floor(ny)]?.[Math.floor(nx)];
+ const along=n?(side?wx-n.x:wy-n.y):0;
+ if(n && (side===0?n.dx===sx:n.dy===sy) && Math.abs(side===0?wx-n.x:wy-n.y)<.001 && Math.abs(along)<.16 && z>-.15 && z<.05){
+ const nu=Math.min(255,Math.floor((along+.16)/.32*256)),nv=Math.min(255,Math.floor((.05-z)/.20*256));
+ const nk=(nv*256+nu)*4,np=noteTexture.pixels;
  out[o]=(np?np[nk]:185)*shade;out[o+1]=(np?np[nk+1]:150)*shade;out[o+2]=(np?np[nk+2]:90)*shade;continue;
  }
  }
@@ -548,7 +563,7 @@ function frame(t){
   if(active && !spawning && !exiting && !reading){
     a+=((keys.has('arrowright')?1:0)-(keys.has('arrowleft')?1:0))*dt*1.2;
     let f=(keys.has('w')||keys.has('arrowup')?1:0)-(keys.has('s')||keys.has('arrowdown')?1:0),s=(keys.has('d')?1:0)-(keys.has('a')?1:0),n=Math.hypot(f,s)||1;
-    const speed=SPEED*(1-(1-LIMP_SPEED_FACTOR)*Math.min(1,limpDistance/STEP_LENGTH));
+    const speed=SPEED*(limpDistance>0?LIMP_SPEED_FACTOR:1);
     let dx=(Math.cos(a)*f-Math.sin(a)*s)*dt*speed*GRID/n,dy=(Math.sin(a)*f+Math.cos(a)*s)*dt*speed*GRID/n;
     if(free(x+dx,y))x+=dx;
     if(free(x,y+dy))y+=dy;
