@@ -62,15 +62,22 @@ touch-action:none}
 display:flex}
 }
 
+#prompt{position:absolute;bottom:24%;left:0;right:0;text-align:center;pointer-events:none;text-shadow:0 2px 4px #000;font-size:16px}
+#reader{position:absolute;inset:0;background:#000b;display:grid;place-items:center;padding:20px}
+#reader[hidden]{display:none}
+#paper{width:min(650px,90vw);min-height:220px;padding:clamp(24px,6vw,65px);background:#b89a65 url(note.webp) center/100% 100%;color:#302016;font:clamp(18px,3vw,27px) Georgia,serif;line-height:1.45;box-shadow:0 10px 50px #000}
+#closeNote{display:block;margin:24px auto 0}
 </style>
 </head>
 <body>
 <canvas id="view" width="640" height="360">
 </canvas>
 <div id="hud">FEARME / 01</div>
+<div id="prompt" hidden></div><div id="reader" hidden><div id="paper"><div id="noteText"></div><button id="closeNote">CHIUDI [E]</button></div></div>
 <div id="intro">
 <h1>FEARME</h1>
-<p id="version" style="color:#999;letter-spacing:3px;margin:6px 0 16px">VERSIONE 1.0.3</p>
+<p id="version" style="color:#999;letter-spacing:3px;margin:6px 0 16px">VERSIONE 1.0.4</p>
+<p style="color:#888;margin:0 0 12px">Biglietti inquietanti e interazione con E.</p>
 <p>Esplora il corridoio.</p>
 <p>WASD / frecce · Mouse · ESC per liberare il mouse</p>
 <button id="start">ENTRA</button>
@@ -93,6 +100,34 @@ const rand=(lo,hi)=>lo+Math.floor(Math.random()*(hi-lo+1));
 let map, startX,startY, endX,endY, bloodTiles;
 const MAX_LEVEL=3;
 let level=1;
+let notes=[], noteGrid=[], reading=false, targetNote=null;
+const messages=[
+'Non sono solo. Quando mi fermo, sento ancora dei passi.',
+'Non rispondere se senti qualcuno chiamarti per nome.',
+'Le porte si chiudono da sole. Non ho trovato nessuna porta.',
+'Ho contato tre piani. Il rumore viene da ancora piu in basso.',
+'Non guardare troppo a lungo nel buio. Continua a camminare.',
+'Qualcosa raschia il metallo dietro di me. Ogni volta e piu vicino.',
+'Ho lasciato questo foglio qui ieri. O forse era un altro corridoio.',
+'Se trovi una botola, scendi. Non aspettare di capire cosa hai sentito.',
+'Il silenzio non significa che se ne sia andato.',
+'Ho sentito respirare dall altra parte della parete. La parete era calda.',
+'Non ricordo come sono arrivato qui. Ricordo soltanto la caduta.',
+'Non tornare indietro. Ti prego.' ];
+const usedMessages=new Set();
+function placeNotes(coarse){
+ notes=[];noteGrid=Array.from({length:coarse.length},()=>[]);
+ const candidates=[];
+ for(let j=1;j<coarse.length-1;j++)for(let i=1;i<coarse.length-1;i++)if(coarse[j][i]===0 && Math.hypot(i+.5-startX,j+.5-startY)>2 && Math.hypot(i+.5-endX,j+.5-endY)>2)candidates.push([i,j]);
+ const count=rand(3,4);
+ while(candidates.length && notes.length<count){
+ const [i,j]=candidates.splice(rand(0,candidates.length-1),1)[0];
+ if(notes.some(n=>Math.hypot(n.x-i-.5,n.y-j-.5)<3))continue;
+ const available=messages.filter(m=>!usedMessages.has(m));const text=available.length?available[rand(0,available.length-1)]:messages[rand(0,messages.length-1)];usedMessages.add(text);
+ const n={x:i+.5,y:j+.5,text,read:false};notes.push(n);noteGrid[j][i]=n;
+ }
+}
+
 function generate(){
   const size=rand(49,81), mid=Math.floor(size/2);
   map=Array.from({
@@ -206,6 +241,7 @@ for (let j = 0; j < coarse.length; j++) {
     }
   }
 }
+placeNotes(coarse);
 map=fine;
 }
 buildMaze();
@@ -239,6 +275,7 @@ function loadFloorTexture(src) {
 const floor = loadFloorTexture('floor.webp');
 const floorBlood = loadFloorTexture('floor_blood.webp');
 const hatch = loadFloorTexture('hatch.webp');
+const noteTexture=loadFloorTexture('note.webp');
 // SPAWN: caduta verticale attraverso un'apertura nel soffitto.
 const SPAWN_DROP_HEIGHT = 12.0;
 const SPAWN_GRAVITY = 9.81;
@@ -286,13 +323,15 @@ const LOOK_VERTICAL_SPEED = .0018;
 const LOOK_VERTICAL_LIMIT = Math.PI / 2;
 let lookY = 0;
 document.addEventListener('mousemove', e => {
-  if (document.pointerLockElement !== c || spawning || exiting) return;
+  if (document.pointerLockElement !== c || spawning || exiting || reading) return;
   a += e.movementX * .0018;
   lookY = Math.max(-LOOK_VERTICAL_LIMIT, Math.min(LOOK_VERTICAL_LIMIT,
     lookY - e.movementY * LOOK_VERTICAL_SPEED));
 });
 addEventListener('keydown',e=>{
   const k=e.key.toLowerCase();
+  if(k==='e'||(reading&&k==='escape')){e.preventDefault();if(!e.repeat)interact();return;}
+  if(reading)return;
   if(k==='p'){e.preventDefault();if(!e.repeat)debugTeleport();return;}
   if(['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright'].includes(k)){
     e.preventDefault();keys.add(k)
@@ -305,6 +344,24 @@ document.querySelectorAll('[data-k]').forEach(b=>{
     e.preventDefault();b.setPointerCapture(e.pointerId);keys.add(b.dataset.k)
   };b.onpointerup=b.onpointercancel=()=>keys.delete(b.dataset.k)
 });
+const promptEl=document.querySelector('#prompt'),reader=document.querySelector('#reader');
+function interact(){
+ if(reading){reading=false;reader.hidden=true;keys.clear();if(matchMedia('(pointer:fine)').matches)c.requestPointerLock?.();return;}
+ if(!active||spawning||exiting||!targetNote)return;
+ reading=true;targetNote.read=true;keys.clear();promptEl.hidden=true;document.querySelector('#noteText').textContent=targetNote.text;reader.hidden=false;document.exitPointerLock?.();
+}
+document.querySelector('#closeNote').onclick=interact;
+function updateNoteTarget(){
+ targetNote=null;
+ if(active&&!spawning&&!exiting&&!reading){
+ const px=x/GRID,py=y/GRID,ca=Math.cos(a),sa=Math.sin(a);
+ for(const n of notes){const dx=n.x-px,dy=n.y-py,d=Math.hypot(dx,dy);if(d>.85|| (d>.22&&(dx*ca+dy*sa)/d<.35))continue;
+ let clear=true;for(let t=.1;t<d;t+=.1)if(wall((px+dx*t/d)*GRID,(py+dy*t/d)*GRID)){clear=false;break;}
+ if(clear&&(!targetNote||d<Math.hypot(targetNote.x-px,targetNote.y-py)))targetNote=n;
+ }
+ }
+ promptEl.hidden=!targetNote;promptEl.textContent='[E] INTERAGISCI';
+}
 function wall(x,y){
   return map[Math.floor(y)]?.[Math.floor(x)]!==0
 }function free(x,y){
@@ -453,7 +510,15 @@ function renderScene() {
         vv=Math.floor(wy/(rz>0?1:FLOOR_TILE_SIZE)*256)&255;
         shade=localLight(wx,wy,planeZ)*(rz>0?.72:.85);
       }
-      if (shade<=0) continue;
+      if(side<0 && rz<0){
+ const n=noteGrid[Math.floor(wy)]?.[Math.floor(wx)];
+ if(n && Math.abs(wx-n.x)<.16 && Math.abs(wy-n.y)<.10){
+ const nu=Math.min(255,Math.floor((wx-n.x+.16)/.32*256)),nv=Math.min(255,Math.floor((wy-n.y+.10)/.20*256));
+ const nk=(nv*256+nu)*4, np=noteTexture.pixels;
+ out[o]=(np?np[nk]:185)*shade;out[o+1]=(np?np[nk+1]:150)*shade;out[o+2]=(np?np[nk+2]:90)*shade;continue;
+ }
+ }
+ if (shade<=0) continue;
       const k=(vv*256+(Math.floor(u*256)&255))*4;
       out[o]=(pixels?pixels[k]:119)*shade;
       out[o+1]=(pixels?pixels[k+1]:119)*shade;
@@ -480,7 +545,7 @@ function frame(t){
       if (p>=1) { spawning=false; spawnEye=0; lookY=0; limpDistance=LIMP_STEPS*STEP_LENGTH; }
     }
   }
-  if(active && !spawning && !exiting){
+  if(active && !spawning && !exiting && !reading){
     a+=((keys.has('arrowright')?1:0)-(keys.has('arrowleft')?1:0))*dt*1.2;
     let f=(keys.has('w')||keys.has('arrowup')?1:0)-(keys.has('s')||keys.has('arrowdown')?1:0),s=(keys.has('d')?1:0)-(keys.has('a')?1:0),n=Math.hypot(f,s)||1;
     const speed=SPEED*(1-(1-LIMP_SPEED_FACTOR)*Math.min(1,limpDistance/STEP_LENGTH));
@@ -488,7 +553,7 @@ function frame(t){
     if(free(x+dx,y))x+=dx;
     if(free(x,y+dy))y+=dy;
   }
-  if(active && !spawning && !exiting && touchesExit(x/GRID,y/GRID)){
+  if(active && !spawning && !exiting && !reading && touchesExit(x/GRID,y/GRID)){
     exiting=true; exitTime=0; slideX=x; slideY=y; slidePitch=lookY; keys.clear();
   }
   if(exiting){
@@ -518,6 +583,8 @@ function frame(t){
   lightX = x/GRID - Math.sin(a)*LIGHT_OFFSET;
   lightY = y/GRID + Math.cos(a)*LIGHT_OFFSET;
   lightZ = spawnEye + .08;
+  updateNoteTarget();
+  if(reading){requestAnimationFrame(frame);return;}
   const renderStart=performance.now();
   renderScene();
   const renderMs=performance.now()-renderStart;
