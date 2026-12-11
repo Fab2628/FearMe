@@ -70,7 +70,7 @@ display:flex}
 <div id="hud">FEARME / 01</div>
 <div id="intro">
 <h1>FEARME</h1>
-<p id="version" style="color:#999;letter-spacing:3px;margin:6px 0 16px">VERSIONE 1.0.1</p>
+<p id="version" style="color:#999;letter-spacing:3px;margin:6px 0 16px">VERSIONE 1.0.2</p>
 <p>Esplora il corridoio.</p>
 <p>WASD / frecce · Mouse · ESC per liberare il mouse</p>
 <button id="start">ENTRA</button>
@@ -91,6 +91,7 @@ g.imageSmoothingEnabled=false;
 // Generazione procedurale: partenza centrale, larghezza minima e lunghezze variabili.
 const rand=(lo,hi)=>lo+Math.floor(Math.random()*(hi-lo+1));
 let map, startX,startY, endX,endY, bloodTiles;
+const MAX_LEVEL=3;
 let level=1;
 function generate(){
   const size=rand(49,81), mid=Math.floor(size/2);
@@ -246,10 +247,15 @@ const SHAFT_LIGHT_MIN = .22;
 const SPAWN_LANDING_TIME = .40;
 let spawnX = startX, spawnY = startY;
 const EXIT_HALF=.26;
-let exiting=false, exitTime=0;
-function insideExit(wx,wy){return level===1 && Math.abs(wx-endX)<EXIT_HALF && Math.abs(wy-endY)<EXIT_HALF;}
+const SLIDE_TIME=.65;
+const SLIDE_TOUCH=.19;
+let exiting=false, exitTime=0, slideX=0, slideY=0, slidePitch=0, slideRoll=0;
+function touchesExit(wx,wy){
+  return level<MAX_LEVEL && Math.hypot(Math.max(0,Math.abs(wx-endX)-EXIT_HALF),Math.max(0,Math.abs(wy-endY)-EXIT_HALF))<=SLIDE_TOUCH;
+}
+function insideExit(wx,wy){return level<MAX_LEVEL && Math.abs(wx-endX)<EXIT_HALF && Math.abs(wy-endY)<EXIT_HALF;}
 function nextMaze(){
-  level=2; buildMaze(); spawnX=startX; spawnY=startY;
+  level++; buildMaze(); document.querySelector("#hud").textContent="FEARME / "+String(level).padStart(2,"0"); spawnX=startX; spawnY=startY;
   x=startX*GRID; y=startY*GRID; a=0;
   spawning=true; spawnTime=0; spawnEye=SPAWN_DROP_HEIGHT; lookY=-.65;
   exiting=false; exitTime=0; phase=bob=walkBlend=limpDistance=limpRoll=limpDip=0; keys.clear();
@@ -305,7 +311,7 @@ function wall(x,y){
 }
 // DEBUG: P porta davanti al foro di uscita, senza attivare la caduta.
 function debugTeleport(){
-  if(!active || spawning || exiting || level!==1)return;
+  if(!active || spawning || exiting || level>=MAX_LEVEL)return;
   for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){
     const tx=(endX+dx*.75)*GRID,ty=(endY+dy*.75)*GRID;
     if(!free(tx,ty) || !free((endX+dx*.5)*GRID,(endY+dy*.5)*GRID))continue;
@@ -381,7 +387,7 @@ function renderScene() {
   const cp = Math.cos(lookY), sp = Math.sin(lookY);
   const px = x / GRID, py = y / GRID;
   const eye = spawnEye + bob / 360 * .5 - limpDip;
-  const cr=Math.cos(limpRoll), sr=Math.sin(limpRoll);
+  const cr=Math.cos(limpRoll+slideRoll), sr=Math.sin(limpRoll+slideRoll);
   const out = renderImage.data;
   for (let j = 0; j < H; j++) {
     const rowV = (H / 2 - j - .5) / H;
@@ -470,12 +476,19 @@ function frame(t){
     if(free(x+dx,y))x+=dx;
     if(free(x,y+dy))y+=dy;
   }
-  if(active && !spawning && !exiting && insideExit(x/GRID,y/GRID)){exiting=true; exitTime=0; keys.clear();}
+  if(active && !spawning && !exiting && touchesExit(x/GRID,y/GRID)){
+    exiting=true; exitTime=0; slideX=x; slideY=y; slidePitch=lookY; keys.clear();
+  }
   if(exiting){
     exitTime+=dt;
-    const p=Math.min(1,exitTime/.35);
-    lookY+=( -.65-lookY)*Math.min(1,dt*9);
-    if(p>=1) nextMaze();
+    const p=Math.min(1,exitTime/SLIDE_TIME);
+    const glide=p*p*(3-2*p);
+    x=slideX+(endX*GRID-slideX)*glide;
+    y=slideY+(endY*GRID-slideY)*glide;
+    lookY=slidePitch+(-.65-slidePitch)*glide;
+    slideRoll=.045*Math.sin(Math.PI*p);
+    spawnEye=-.46*p*p*p;
+    if(p>=1){slideRoll=0; nextMaze();}
   }
   const moved=spawning||exiting?0:Math.hypot(x-oldX,y-oldY)/GRID;
   const walking=moved>1e-5;
