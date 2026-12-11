@@ -240,14 +240,14 @@ c.onclick=()=>{
   if(active&&matchMedia('(pointer:fine)').matches)c.requestPointerLock?.()
 };
 // Visuale verticale: sensibilita e limite in pixel interni.
-const LOOK_VERTICAL_SPEED = .65;
-const LOOK_VERTICAL_LIMIT = H * .38;
+const LOOK_VERTICAL_SPEED = .0018;
+const LOOK_VERTICAL_LIMIT = Math.PI / 2;
 let lookY = 0;
 document.addEventListener('mousemove', e => {
   if (document.pointerLockElement !== c) return;
   a += e.movementX * .0018;
   lookY = Math.max(-LOOK_VERTICAL_LIMIT, Math.min(LOOK_VERTICAL_LIMIT,
-    lookY - e.movementY * LOOK_VERTICAL_SPEED * H / Math.max(1, c.clientHeight)));
+    lookY - e.movementY * LOOK_VERTICAL_SPEED));
 });
 addEventListener('keydown',e=>{
   const k=e.key.toLowerCase();if(['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright'].includes(k)){
@@ -276,6 +276,70 @@ function localLight(wx, wy, z) {
   const falloff = Math.max(0, 1-distance/LIGHT_RANGE);
   return LIGHT_POWER * falloff * falloff / (1 + .35*distance*distance);
 }
+// Renderer 3D: raggi inclinati, intersezione con pareti e piani.
+let wallPixels = null;
+const renderImage = g.createImageData(W, H);
+function renderScene() {
+  if (!wallPixels && tex.complete && tex.naturalWidth) {
+    const tile = document.createElement('canvas');
+    tile.width = tile.height = 256;
+    const ctx = tile.getContext('2d');
+    ctx.drawImage(tex, 0, 0, 256, 256);
+    wallPixels = ctx.getImageData(0, 0, 256, 256).data;
+  }
+  const ca = Math.cos(a), sa = Math.sin(a);
+  const cp = Math.cos(lookY), sp = Math.sin(lookY);
+  const px = x / GRID, py = y / GRID;
+  const eye = bob / H * .5;
+  const out = renderImage.data;
+  for (let j = 0; j < H; j++) {
+    const v = (H / 2 - j - .5) / H;
+    const forward = cp - v * sp;
+    const rz = sp + v * cp;
+    const planeZ = rz > 0 ? .15 : -.50;
+    const planeT = Math.abs(rz) > 1e-9 ? (planeZ-eye)/rz : Infinity;
+    for (let i = 0; i < W; i++) {
+      const q = (2*(i+.5)/W-1)*.72;
+      const rx = ca*forward-sa*q, ry = sa*forward+ca*q;
+      let mx = Math.floor(x), my = Math.floor(y);
+      const dx = 1/(Math.abs(rx)*GRID), dy = 1/(Math.abs(ry)*GRID);
+      const sx = rx < 0 ? -1 : 1, sy = ry < 0 ? -1 : 1;
+      let tx = (rx < 0 ? x-mx : mx+1-x)*dx;
+      let ty = (ry < 0 ? y-my : my+1-y)*dy;
+      let t = planeT, side = -1;
+      // Oltre il raggio della lampada non serve cercare superfici.
+      const limit = Math.min(planeT, (LIGHT_RANGE+Math.abs(LIGHT_OFFSET)+1)/Math.hypot(rx,ry,rz));
+      while (Math.min(tx,ty) < limit) {
+        let hit, axis;
+        if (tx < ty) { hit=tx; tx+=dx; mx+=sx; axis=0; }
+        else { hit=ty; ty+=dy; my+=sy; axis=1; }
+        if (map[my]?.[mx] !== 0) { t=hit; side=axis; break; }
+      }
+      const o=(j*W+i)*4;
+      out[o]=out[o+1]=out[o+2]=0; out[o+3]=255;
+      if (!Number.isFinite(t) || t > limit) continue;
+      const wx=px+t*rx, wy=py+t*ry, z=eye+t*rz;
+      let pixels, u, vv, shade;
+      if (side >= 0) {
+        pixels=wallPixels;
+        u=side ? wx : wy;
+        vv=Math.max(0,Math.min(255,Math.floor((.15-z)/.65*256)));
+        shade=localLight(wx,wy,0)*(side ? .85 : 1);
+      } else {
+        pixels=rz>0 ? ceilingPixels : (bloodTiles.has(`${Math.floor(wx)},${Math.floor(wy)}`) && floorBlood.pixels ? floorBlood.pixels : floor.pixels);
+        u=wx/(rz>0?1:FLOOR_TILE_SIZE);
+        vv=Math.floor(wy/(rz>0?1:FLOOR_TILE_SIZE)*256)&255;
+        shade=localLight(wx,wy,planeZ)*(rz>0?.72:.85);
+      }
+      if (shade<=0) continue;
+      const k=(vv*256+(Math.floor(u*256)&255))*4;
+      out[o]=(pixels?pixels[k]:119)*shade;
+      out[o+1]=(pixels?pixels[k+1]:119)*shade;
+      out[o+2]=(pixels?pixels[k+2]:106)*shade;
+    }
+  }
+  g.putImageData(renderImage,0,0);
+}
 function frame(t){
   let dt=Math.min(.05,(t-last)/1000);
   last=t;
@@ -293,95 +357,10 @@ function frame(t){
   walkBlend+=((walking?1:0)-walkBlend)*(1-Math.exp(-dt*7));
   const targetBob=Math.sin(phase)*BOB_PIXELS*walkBlend;
   bob+=(targetBob-bob)*(1-Math.exp(-dt*12));
-  const horizon=H/2+bob+lookY;
   lightX = x/GRID - Math.sin(a)*LIGHT_OFFSET;
   lightY = y/GRID + Math.cos(a)*LIGHT_OFFSET;
-  g.fillStyle = '#000';
-  g.fillRect(0,0,W,H);
-  // Pavimento prospettico: le macchie restano ferme nel mondo.
-  if (floor.pixels) {
-    const first = Math.max(0, Math.ceil(horizon));
-    const rows = H - first;
-    if (rows > 0) {
-      const img = g.createImageData(W, rows);
-      const out = img.data;
-      const ca = Math.cos(a), sa = Math.sin(a);
-      for (let j = first; j < H; j++) {
-        const d = H * .50 / Math.max(.001, j + .5 - horizon);
-        
-        let wx = x / GRID + d * (ca + sa * .72);
-        let wy = y / GRID + d * (sa - ca * .72);
-        const stepX = -d * sa * 1.44 / W;
-        const stepY = d * ca * 1.44 / W;
-        let prevX = NaN, prevY = NaN, pixels = floor.pixels;
-        for (let i = 0; i < W; i++) {
-          const shade = localLight(wx, wy, -.50) * .85;
-          const tx = Math.floor(wx), ty = Math.floor(wy);
-          if (tx !== prevX || ty !== prevY) {
-            pixels = bloodTiles.has(`${tx},${ty}`) && floorBlood.pixels
-              ? floorBlood.pixels : floor.pixels;
-            prevX = tx; prevY = ty;
-          }
-          const u = Math.floor(wx / FLOOR_TILE_SIZE * 256) & 255;
-          const v = Math.floor(wy / FLOOR_TILE_SIZE * 256) & 255;
-          const k = (v * 256 + u) * 4;
-          const o = ((j - first) * W + i) * 4;
-          out[o] = pixels[k] * shade;
-          out[o + 1] = pixels[k + 1] * shade;
-          out[o + 2] = pixels[k + 2] * shade;
-          out[o + 3] = 255;
-          wx += stepX; wy += stepY;
-        }
-      }
-      g.putImageData(img, 0, first);
-    }
-  }
-  // Texture del soffitto: proiezione prospettica sul piano orizzontale.
-  if(ceilingPixels){
-    const rows=Math.max(0,Math.min(H,Math.floor(horizon)));
-    if(rows){
-      const img=g.createImageData(W,rows),out=img.data,ca=Math.cos(a),sa=Math.sin(a);
-      for(let j=0;j<rows;j++){
-        const d=H*.15/Math.max(.001,horizon-j-.5),raw=d*GRID;
-        let wx=(x+raw*(ca+sa*.72))/GRID,wy=(y+raw*(sa-ca*.72))/GRID;
-        const stepx=-raw*sa*1.44/W/GRID,stepy=raw*ca*1.44/W/GRID;
-        for(let i=0;i<W;i++){
-          const u=Math.floor(wx*256)&255,v=Math.floor(wy*256)&255,k=(v*256+u)*4,o=(j*W+i)*4;
-          const shade = localLight(wx, wy, .15) * .72;
-          out[o]=ceilingPixels[k]*shade;
-          out[o+1]=ceilingPixels[k+1]*shade;
-          out[o+2]=ceilingPixels[k+2]*shade;
-          out[o+3]=255;
-          wx+=stepx;
-          wy+=stepy;
-        }
-      }g.putImageData(img,0,0);
-    }
-  }
-  for(let i=0;i<W;i++){
-    let q=(2*i/W-1)*.72,rx=Math.cos(a)-Math.sin(a)*q,ry=Math.sin(a)+Math.cos(a)*q,mx=Math.floor(x),my=Math.floor(y),ddx=Math.abs(1/rx),ddy=Math.abs(1/ry),sx=rx<0?-1:1,sy=ry<0?-1:1,sdx=(rx<0?x-mx:mx+1-x)*ddx,sdy=(ry<0?y-my:my+1-y)*ddy,side=0;
-    for(let j=0;j<map.length*2;j++){
-      if(sdx<sdy){
-        sdx+=ddx;
-        mx+=sx;
-        side=0
-      }else{
-        sdy+=ddy;
-        my+=sy;
-        side=1
-      }if(map[my]?.[mx]!==0)break
-    }let raw=side?sdy-ddy:sdx-ddx,d=Math.max(.02,raw/GRID),h=H*.65/d,top=horizon-H*.15/d,u=(side?x+raw*rx:y+raw*ry)/GRID;
-    u-=Math.floor(u);
-    if(tex.complete&&tex.naturalWidth)g.drawImage(tex,Math.min(tex.width-1,Math.floor(u*tex.width)),0,1,tex.height,i,top,1,h);
-    else{
-      g.fillStyle='#77776a';
-      g.fillRect(i,top,1,h)
-    }const hitX = (x + raw*rx)/GRID;
-    const hitY = (y + raw*ry)/GRID;
-    const shade = localLight(hitX, hitY, 0) * (side ? .85 : 1);
-    g.fillStyle = `rgba(0,0,0,${1-shade})`;
-    g.fillRect(i,top,1,h)
-  }g.fillStyle='#ffffff55';
+  renderScene();
+  g.fillStyle='#ffffff55';
   g.fillRect(W/2-2,H/2,5,1);
   g.fillRect(W/2,H/2-2,1,5);
   requestAnimationFrame(frame)
