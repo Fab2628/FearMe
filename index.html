@@ -66,6 +66,9 @@ display:flex}
 #reader{position:absolute;inset:0;background:#000b;display:grid;place-items:center;padding:20px}
 #reader[hidden]{display:none}
 #paper{width:min(650px,90vw);min-height:220px;padding:clamp(24px,6vw,65px);background:#b89a65 url(note.webp) center/100% 100%;color:#302016;font:clamp(18px,3vw,27px) Georgia,serif;line-height:1.45;box-shadow:0 10px 50px #000}
+#noteText{font-family:"Comic Sans MS","Chalkboard SE",cursive;font-size:clamp(23px,4vw,36px);line-height:1.55;color:#49301f;mix-blend-mode:multiply;opacity:.86;letter-spacing:.025em;overflow-wrap:break-word}
+#noteText .word{display:inline-block;white-space:nowrap;max-width:100%}
+#noteText .letter{display:inline-block;transform:translateY(var(--dy)) rotate(var(--rot)) scale(var(--sx),var(--sy));opacity:var(--ink);filter:blur(.18px)}
 #closeNote{display:block;margin:24px auto 0}
 #darkness{position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at center,transparent 0%,#000 85%);opacity:0}
 #death{position:absolute;inset:0;background:#000;display:grid;place-content:center;text-align:center;gap:16px;z-index:10}
@@ -79,8 +82,8 @@ display:flex}
 <div id="prompt" hidden></div><div id="reader" hidden><div id="paper"><div id="noteText"></div><button id="closeNote">CHIUDI [E]</button></div></div>
 <div id="intro">
 <h1>FEARME</h1>
-<p id="version" style="color:#999;letter-spacing:3px;margin:6px 0 16px">VERSIONE 1.0.6</p>
-<p style="color:#888;margin:0 0 12px">Presenza invisibile, sprint e oscuramento della visuale.</p>
+<p id="version" style="color:#999;letter-spacing:3px;margin:6px 0 16px">VERSIONE 1.0.8</p>
+<p style="color:#888;margin:0 0 12px">Oscuramento anticipato durante immobilità e sprint.</p>
 <p>Esplora il corridoio.</p>
 <p>WASD / frecce · Mouse · SHIFT sprint · ESC per liberare il mouse</p>
 <button id="start">ENTRA</button>
@@ -218,7 +221,7 @@ function addDeadEnds(){
 const GRID=5;
 const HALF_WIDTH=1;
 const SPEED=.85;
-const SPRINT_FACTOR=2, STILL_WARN=5, STILL_DEATH=15, RUN_WARN=4, RUN_DEATH=10;
+const SPRINT_FACTOR=2, STILL_WARN=3, STILL_DEATH=10, RUN_WARN=2, RUN_DEATH=7;
 let stillTime=0,runTime=0,dead=false,sprinting=false;
 const darkness=document.querySelector('#darkness');
 function resetDanger(){stillTime=runTime=0;darkness.style.opacity=0;}
@@ -369,10 +372,19 @@ document.querySelectorAll('[data-k]').forEach(b=>{
   };b.onpointerup=b.onpointercancel=()=>keys.delete(b.dataset.k)
 });
 const promptEl=document.querySelector('#prompt'),reader=document.querySelector('#reader');
+function writeChildNote(message){
+ const el=document.querySelector('#noteText');el.replaceChildren();el.setAttribute('aria-label',message);
+ let seed=17;for(const ch of message)seed=(Math.imul(seed,31)+ch.charCodeAt(0))>>>0;
+ const rand=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};
+ for(const word of message.split(' ')){
+ const w=document.createElement('span');w.className='word';w.setAttribute('aria-hidden','true');
+ for(const ch of word){const l=document.createElement('span');l.className='letter';l.textContent=rand()<.16?ch.toUpperCase():ch;l.style.setProperty('--dy',`${(rand()-.5)*.24}em`);l.style.setProperty('--rot',`${(rand()-.5)*18}deg`);l.style.setProperty('--sx',.86+rand()*.28);l.style.setProperty('--sy',.82+rand()*.35);l.style.setProperty('--ink',.68+rand()*.32);w.append(l);}
+ el.append(w,document.createTextNode(' '));}
+}
 function interact(){
  if(reading){reading=false;reader.hidden=true;keys.clear();if(matchMedia('(pointer:fine)').matches)c.requestPointerLock?.();return;}
  if(!active||spawning||exiting||!targetNote)return;
- reading=true;targetNote.read=true;keys.clear();promptEl.hidden=true;document.querySelector('#noteText').textContent=targetNote.text;reader.hidden=false;document.exitPointerLock?.();
+ reading=true;targetNote.read=true;keys.clear();promptEl.hidden=true;writeChildNote(targetNote.text);reader.hidden=false;document.exitPointerLock?.();
 }
 document.querySelector('#closeNote').onclick=interact;
 function updateNoteTarget(){
