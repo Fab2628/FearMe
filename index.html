@@ -231,9 +231,11 @@ function loadFloorTexture(src) {
 const floor = loadFloorTexture('floor.webp');
 const floorBlood = loadFloorTexture('floor_blood.webp');
 // SPAWN: caduta verticale attraverso un'apertura nel soffitto.
-const SPAWN_DROP_HEIGHT = 3.0;
+const SPAWN_DROP_HEIGHT = 12.0;
 const SPAWN_GRAVITY = 9.81;
 const SPAWN_HOLE_HALF = .26;
+const SHAFT_TILE_HEIGHT = .65;
+const SHAFT_LIGHT_MIN = .22;
 const SPAWN_LANDING_TIME = .40;
 const spawnX = startX, spawnY = startY;
 let spawnTime = 0, spawnEye = 0, spawning = false;
@@ -320,6 +322,27 @@ function renderScene() {
       const rx = ca*forward-sa*q, ry = sa*forward+ca*q;
       const o=(j*W+i)*4;
       out[o]=out[o+1]=out[o+2]=0; out[o+3]=255;
+      // Pozzo verticale: pareti metalliche ripetute lungo tutta la caduta.
+      // Intersezione con le quattro facce interne del pozzo.
+      if (eye > .15) {
+        const begin = 0;
+        const bx = px+begin*rx, by = py+begin*ry;
+        const hitX = Math.abs(rx)>1e-9 ? begin+(spawnX+(rx>0?SPAWN_HOLE_HALF:-SPAWN_HOLE_HALF)-bx)/rx : Infinity;
+        const hitY = Math.abs(ry)>1e-9 ? begin+(spawnY+(ry>0?SPAWN_HOLE_HALF:-SPAWN_HOLE_HALF)-by)/ry : Infinity;
+        const hit = Math.min(hitX,hitY);
+        const z = eye+hit*rz;
+        if (Number.isFinite(hit) && hit>=begin && z>.15 && z<SPAWN_DROP_HEIGHT+2) {
+          const wx=px+hit*rx, wy=py+hit*ry;
+          const u=(hitX<hitY ? wy-spawnY : wx-spawnX)/(2*SPAWN_HOLE_HALF)+.5;
+          const vv=Math.floor(-z/SHAFT_TILE_HEIGHT*256)&255;
+          const k=(vv*256+(Math.floor(u*256)&255))*4;
+          const shade=Math.max(spawning?SHAFT_LIGHT_MIN:0,localLight(wx,wy,z))*(hitX<hitY?1:.85);
+          out[o]=(wallPixels?wallPixels[k]:119)*shade;
+          out[o+1]=(wallPixels?wallPixels[k+1]:119)*shade;
+          out[o+2]=(wallPixels?wallPixels[k+2]:106)*shade;
+          continue;
+        }
+      }
       // Sopra il soffitto, solo i raggi che attraversano il foro entrano nel corridoio.
       let entry=0;
       if (eye > .15) {
