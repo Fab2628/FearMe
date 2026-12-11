@@ -67,19 +67,22 @@ display:flex}
 #reader[hidden]{display:none}
 #paper{width:min(650px,90vw);min-height:220px;padding:clamp(24px,6vw,65px);background:#b89a65 url(note.webp) center/100% 100%;color:#302016;font:clamp(18px,3vw,27px) Georgia,serif;line-height:1.45;box-shadow:0 10px 50px #000}
 #closeNote{display:block;margin:24px auto 0}
+#darkness{position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at center,transparent 0%,#000 85%);opacity:0}
+#death{position:absolute;inset:0;background:#000;display:grid;place-content:center;text-align:center;gap:16px;z-index:10}
+#death[hidden]{display:none}
 </style>
 </head>
 <body>
 <canvas id="view" width="640" height="360">
 </canvas>
-<div id="hud">FEARME / 01</div>
+<div id="darkness"></div><div id="death" hidden><h1>GAME OVER</h1><p id="deathReason"></p><button onclick="location.reload()">RIPROVA</button></div><div id="hud">FEARME / 01</div>
 <div id="prompt" hidden></div><div id="reader" hidden><div id="paper"><div id="noteText"></div><button id="closeNote">CHIUDI [E]</button></div></div>
 <div id="intro">
 <h1>FEARME</h1>
-<p id="version" style="color:#999;letter-spacing:3px;margin:6px 0 16px">VERSIONE 1.0.5</p>
-<p style="color:#888;margin:0 0 12px">Biglietti sui muri, zoppia rallentata e debug O.</p>
+<p id="version" style="color:#999;letter-spacing:3px;margin:6px 0 16px">VERSIONE 1.0.6</p>
+<p style="color:#888;margin:0 0 12px">Presenza invisibile, sprint e oscuramento della visuale.</p>
 <p>Esplora il corridoio.</p>
-<p>WASD / frecce · Mouse · ESC per liberare il mouse</p>
+<p>WASD / frecce · Mouse · SHIFT sprint · ESC per liberare il mouse</p>
 <button id="start">ENTRA</button>
 </div>
 <div id="pad">
@@ -215,6 +218,22 @@ function addDeadEnds(){
 const GRID=5;
 const HALF_WIDTH=1;
 const SPEED=.85;
+const SPRINT_FACTOR=2, STILL_WARN=5, STILL_DEATH=15, RUN_WARN=4, RUN_DEATH=10;
+let stillTime=0,runTime=0,dead=false,sprinting=false;
+const darkness=document.querySelector('#darkness');
+function resetDanger(){stillTime=runTime=0;darkness.style.opacity=0;}
+function gameOver(reason){dead=true;active=false;keys.clear();document.querySelector('#prompt').hidden=true;document.querySelector('#deathReason').textContent=reason;document.querySelector('#death').hidden=false;document.exitPointerLock?.();}
+function updateDanger(dt,moved){
+ if(!active||dead||spawning||exiting||reading||document.hidden)return;
+ const moving=moved>1e-5;
+ stillTime=moving?Math.max(0,stillTime-dt*3):stillTime+dt;
+ runTime=sprinting&&moving?runTime+dt:Math.max(0,runTime-dt*1.5);
+ const danger=Math.max(0,(stillTime-STILL_WARN)/(STILL_DEATH-STILL_WARN),(runTime-RUN_WARN)/(RUN_DEATH-RUN_WARN));
+ darkness.style.opacity=Math.min(1,danger);
+ darkness.style.background=`radial-gradient(ellipse at center,rgba(0,0,0,${Math.pow(Math.min(1,danger),2)}) 0%,#000 85%)`;
+ if(stillTime>=STILL_DEATH)gameOver('Ti ha raggiunto.');
+ else if(runTime>=RUN_DEATH)gameOver('Non avevi piu fiato.');
+}
 const BOB_PIXELS=2.0;
 const STEP_LENGTH=.60;
 // Raffina la griglia: corridoi larghi 3/5 di una casella originale.
@@ -296,7 +315,7 @@ function touchesExit(wx,wy){
 }
 function insideExit(wx,wy){return level<MAX_LEVEL && Math.abs(wx-endX)<EXIT_HALF && Math.abs(wy-endY)<EXIT_HALF;}
 function nextMaze(){
-  level++; buildMaze(); document.querySelector("#hud").textContent="FEARME / "+String(level).padStart(2,"0"); spawnX=startX; spawnY=startY;
+  resetDanger(); level++; buildMaze(); document.querySelector("#hud").textContent="FEARME / "+String(level).padStart(2,"0"); spawnX=startX; spawnY=startY;
   x=startX*GRID; y=startY*GRID; a=0;
   spawning=true; spawnTime=0; spawnEye=SPAWN_DROP_HEIGHT; lookY=-.65;
   exiting=false; exitTime=0; phase=bob=walkBlend=limpDistance=limpRoll=limpDip=0; keys.clear();
@@ -319,25 +338,26 @@ document.querySelector('#start').onclick=()=>{
   if(matchMedia('(pointer:fine)').matches)c.requestPointerLock?.()
 };
 c.onclick=()=>{
-  if(active&&matchMedia('(pointer:fine)').matches)c.requestPointerLock?.()
+  if(active&&!dead&&matchMedia('(pointer:fine)').matches)c.requestPointerLock?.()
 };
 // Visuale verticale: sensibilita e limite in pixel interni.
 const LOOK_VERTICAL_SPEED = .0018;
 const LOOK_VERTICAL_LIMIT = Math.PI / 2;
 let lookY = 0;
 document.addEventListener('mousemove', e => {
-  if (document.pointerLockElement !== c || spawning || exiting || reading) return;
+  if (dead || document.pointerLockElement !== c || spawning || exiting || reading) return;
   a += e.movementX * .0018;
   lookY = Math.max(-LOOK_VERTICAL_LIMIT, Math.min(LOOK_VERTICAL_LIMIT,
     lookY - e.movementY * LOOK_VERTICAL_SPEED));
 });
 addEventListener('keydown',e=>{
   const k=e.key.toLowerCase();
+  if(dead)return;
   if(k==='e'||(reading&&k==='escape')){e.preventDefault();if(!e.repeat)interact();return;}
   if(reading)return;
   if(k==='o'){e.preventDefault();if(!e.repeat)debugNote();return;}
   if(k==='p'){e.preventDefault();if(!e.repeat)debugTeleport();return;}
-  if(['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright'].includes(k)){
+  if(['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright','shift'].includes(k)){
     e.preventDefault();keys.add(k)
   }
 });
@@ -378,7 +398,7 @@ function debugNote(){
  const n=notes[noteCursor++%notes.length];
  if(!free(n.cx*GRID,n.cy*GRID))continue;
  x=n.cx*GRID;y=n.cy*GRID;a=Math.atan2(n.dy,n.dx);lookY=-.12;
- keys.clear();phase=bob=walkBlend=limpRoll=limpDip=0;updateNoteTarget();return;
+ resetDanger();keys.clear();phase=bob=walkBlend=limpRoll=limpDip=0;updateNoteTarget();return;
  }
 }
 function debugTeleport(){
@@ -387,7 +407,7 @@ function debugTeleport(){
     const tx=(endX+dx*.75)*GRID,ty=(endY+dy*.75)*GRID;
     if(!free(tx,ty) || !free((endX+dx*.5)*GRID,(endY+dy*.5)*GRID))continue;
     x=tx;y=ty;a=Math.atan2(-dy,-dx);lookY=-.45;
-    keys.clear();phase=bob=walkBlend=limpRoll=limpDip=0;
+    resetDanger();keys.clear();phase=bob=walkBlend=limpRoll=limpDip=0;
     return;
   }
 }
@@ -543,6 +563,8 @@ function renderScene() {
   g.putImageData(renderImage,0,0);
 }
 function frame(t){
+  if(dead)return;
+  sprinting=false;
   let dt=Math.min(.1,(t-last)/1000);
   last=t;
   const oldX=x,oldY=y;
@@ -563,7 +585,8 @@ function frame(t){
   if(active && !spawning && !exiting && !reading){
     a+=((keys.has('arrowright')?1:0)-(keys.has('arrowleft')?1:0))*dt*1.2;
     let f=(keys.has('w')||keys.has('arrowup')?1:0)-(keys.has('s')||keys.has('arrowdown')?1:0),s=(keys.has('d')?1:0)-(keys.has('a')?1:0),n=Math.hypot(f,s)||1;
-    const speed=SPEED*(limpDistance>0?LIMP_SPEED_FACTOR:1);
+    sprinting=keys.has('shift') && (f!==0||s!==0) && limpDistance<=0;
+    const speed=SPEED*(limpDistance>0?LIMP_SPEED_FACTOR:sprinting?SPRINT_FACTOR:1);
     let dx=(Math.cos(a)*f-Math.sin(a)*s)*dt*speed*GRID/n,dy=(Math.sin(a)*f+Math.cos(a)*s)*dt*speed*GRID/n;
     if(free(x+dx,y))x+=dx;
     if(free(x,y+dy))y+=dy;
@@ -584,6 +607,8 @@ function frame(t){
   }
   const moved=spawning||exiting?0:Math.hypot(x-oldX,y-oldY)/GRID;
   const walking=moved>1e-5;
+  updateDanger(dt,moved);
+  if(dead)return;
   if(walking){
     phase=(phase+moved/STEP_LENGTH*Math.PI*2)%(Math.PI*4);
     limpDistance=Math.max(0,limpDistance-moved);
