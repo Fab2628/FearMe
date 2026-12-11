@@ -70,7 +70,7 @@ display:flex}
 <div id="hud">FEARME / 01</div>
 <div id="intro">
 <h1>FEARME</h1>
-<p id="version" style="color:#999;letter-spacing:3px;margin:6px 0 16px">VERSIONE 1.0.0</p>
+<p id="version" style="color:#999;letter-spacing:3px;margin:6px 0 16px">VERSIONE 1.0.1</p>
 <p>Esplora il corridoio.</p>
 <p>WASD / frecce · Mouse · ESC per liberare il mouse</p>
 <button id="start">ENTRA</button>
@@ -285,7 +285,9 @@ document.addEventListener('mousemove', e => {
     lookY - e.movementY * LOOK_VERTICAL_SPEED));
 });
 addEventListener('keydown',e=>{
-  const k=e.key.toLowerCase();if(['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright'].includes(k)){
+  const k=e.key.toLowerCase();
+  if(k==='p'){e.preventDefault();if(!e.repeat)debugTeleport();return;}
+  if(['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright'].includes(k)){
     e.preventDefault();keys.add(k)
   }
 });
@@ -300,6 +302,17 @@ function wall(x,y){
   return map[Math.floor(y)]?.[Math.floor(x)]!==0
 }function free(x,y){
   return [-.19*GRID,.19*GRID].every(dx=>[-.19*GRID,.19*GRID].every(dy=>!wall(x+dx,y+dy)))
+}
+// DEBUG: P porta davanti al foro di uscita, senza attivare la caduta.
+function debugTeleport(){
+  if(!active || spawning || exiting || level!==1)return;
+  for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){
+    const tx=(endX+dx*.75)*GRID,ty=(endY+dy*.75)*GRID;
+    if(!free(tx,ty) || !free((endX+dx*.5)*GRID,(endY+dy*.5)*GRID))continue;
+    x=tx;y=ty;a=Math.atan2(-dy,-dx);lookY=-.45;
+    keys.clear();phase=bob=walkBlend=limpRoll=limpDip=0;
+    return;
+  }
 }
 // ILLUMINAZIONE LOCALE
 const LIGHT_RANGE = 2.8;
