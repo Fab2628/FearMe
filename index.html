@@ -89,7 +89,8 @@ let W=c.width,H=c.height;
 g.imageSmoothingEnabled=false;
 // Generazione procedurale: partenza centrale, larghezza minima e lunghezze variabili.
 const rand=(lo,hi)=>lo+Math.floor(Math.random()*(hi-lo+1));
-let map, startX,startY;
+let map, startX,startY, endX,endY, bloodTiles;
+let level=1;
 function generate(){
   const size=rand(49,81), mid=Math.floor(size/2);
   map=Array.from({
@@ -131,11 +132,10 @@ function generate(){
     dy=vy;
     if(segment)turns++;
   }
+  endX=x+.5; endY=y+.5;
   return turns;
 }
-for(let attempt=0;attempt<100;attempt++){
-  if(generate()>=4)break;
-}
+
 // Vicoli ciechi: rami laterali senza collegamenti ad altri corridoi.
 const DEAD_END_MIN=2;
 const DEAD_END_MAX=5;
@@ -170,7 +170,7 @@ function addDeadEnds(){
   }
   return added;
 }
-addDeadEnds();
+
 // Parametri modificabili: larghezza 0.6, velocita 0.85, oscillazione 2.0 pixel.
 const GRID=5;
 const HALF_WIDTH=1;
@@ -178,6 +178,11 @@ const SPEED=.85;
 const BOB_PIXELS=2.0;
 const STEP_LENGTH=.60;
 // Raffina la griglia: corridoi larghi 3/5 di una casella originale.
+const BLOOD_TILE_CHANCE = 0.08;
+const FLOOR_TILE_SIZE = 1;
+function buildMaze(){
+for(let attempt=0;attempt<100;attempt++){if(generate()>=4)break;}
+addDeadEnds();
 const coarse=map, fine=Array.from({
   length:coarse.length*GRID
 },()=>new Uint8Array(coarse.length*GRID).fill(1));
@@ -191,9 +196,7 @@ for(let j=1;j<coarse.length-1;j++)for(let i=1;i<coarse.length-1;i++)if(coarse[j]
   if(coarse[j+1][i]===0)openRect(cx-r,cy,cx+r,cy+GRID);
 }
 // Pavimento: probabilita per casella, scelta una sola volta per mappa.
-const BLOOD_TILE_CHANCE = 0.08;
-const FLOOR_TILE_SIZE = 1;
-const bloodTiles = Array.from({length:coarse.length},()=>new Uint8Array(coarse.length));
+bloodTiles = Array.from({length:coarse.length},()=>new Uint8Array(coarse.length));
 for (let j = 0; j < coarse.length; j++) {
   for (let i = 0; i < coarse[j].length; i++) {
     if (coarse[j][i] === 0 && Math.random() < BLOOD_TILE_CHANCE) {
@@ -202,6 +205,8 @@ for (let j = 0; j < coarse.length; j++) {
   }
 }
 map=fine;
+}
+buildMaze();
 let x=startX*GRID,y=startY*GRID,a=0,active=false,last=performance.now(),phase=0,bob=0,walkBlend=0;
 const keys=new Set(),tex=new Image();
 tex.src='wall.webp';
@@ -238,7 +243,16 @@ const SPAWN_HOLE_HALF = .26;
 const SHAFT_TILE_HEIGHT = .65;
 const SHAFT_LIGHT_MIN = .22;
 const SPAWN_LANDING_TIME = .40;
-const spawnX = startX, spawnY = startY;
+let spawnX = startX, spawnY = startY;
+const EXIT_HALF=.26;
+let exiting=false, exitTime=0;
+function insideExit(wx,wy){return level===1 && Math.abs(wx-endX)<EXIT_HALF && Math.abs(wy-endY)<EXIT_HALF;}
+function nextMaze(){
+  level=2; buildMaze(); spawnX=startX; spawnY=startY;
+  x=startX*GRID; y=startY*GRID; a=0;
+  spawning=true; spawnTime=0; spawnEye=SPAWN_DROP_HEIGHT; lookY=-.65;
+  exiting=false; exitTime=0; phase=bob=walkBlend=limpDistance=limpRoll=limpDip=0; keys.clear();
+}
 let spawnTime = 0, spawnEye = 0, spawning = false;
 const fallDuration = Math.sqrt(2 * SPAWN_DROP_HEIGHT / SPAWN_GRAVITY);
 function insideSpawnHole(wx, wy) {
@@ -264,7 +278,7 @@ const LOOK_VERTICAL_SPEED = .0018;
 const LOOK_VERTICAL_LIMIT = Math.PI / 2;
 let lookY = 0;
 document.addEventListener('mousemove', e => {
-  if (document.pointerLockElement !== c || spawning) return;
+  if (document.pointerLockElement !== c || spawning || exiting) return;
   a += e.movementX * .0018;
   lookY = Math.max(-LOOK_VERTICAL_LIMIT, Math.min(LOOK_VERTICAL_LIMIT,
     lookY - e.movementY * LOOK_VERTICAL_SPEED));
@@ -397,6 +411,7 @@ function renderScene() {
         shaftHit(px,py,eye,rx,ry,rz,t,o,out);
         continue;
       }
+      if(side<0 && rz<0 && insideExit(wx,wy)) continue;
       let pixels, u, vv, shade;
       if (side >= 0) {
         pixels=wallPixels;
@@ -433,7 +448,7 @@ function frame(t){
       if (p>=1) { spawning=false; spawnEye=0; lookY=0; limpDistance=LIMP_STEPS*STEP_LENGTH; }
     }
   }
-  if(active && !spawning){
+  if(active && !spawning && !exiting){
     a+=((keys.has('arrowright')?1:0)-(keys.has('arrowleft')?1:0))*dt*1.2;
     let f=(keys.has('w')||keys.has('arrowup')?1:0)-(keys.has('s')||keys.has('arrowdown')?1:0),s=(keys.has('d')?1:0)-(keys.has('a')?1:0),n=Math.hypot(f,s)||1;
     const speed=SPEED*(1-(1-LIMP_SPEED_FACTOR)*Math.min(1,limpDistance/STEP_LENGTH));
@@ -441,7 +456,14 @@ function frame(t){
     if(free(x+dx,y))x+=dx;
     if(free(x,y+dy))y+=dy;
   }
-  const moved=Math.hypot(x-oldX,y-oldY)/GRID;
+  if(active && !spawning && !exiting && insideExit(x/GRID,y/GRID)){exiting=true; exitTime=0; keys.clear();}
+  if(exiting){
+    exitTime+=dt;
+    const p=Math.min(1,exitTime/.35);
+    lookY+=( -.65-lookY)*Math.min(1,dt*9);
+    if(p>=1) nextMaze();
+  }
+  const moved=spawning||exiting?0:Math.hypot(x-oldX,y-oldY)/GRID;
   const walking=moved>1e-5;
   if(walking){
     phase=(phase+moved/STEP_LENGTH*Math.PI*2)%(Math.PI*4);
@@ -463,6 +485,7 @@ function frame(t){
   g.fillStyle='#ffffff55';
   g.fillRect(W/2-2,H/2,5,1);
   g.fillRect(W/2,H/2-2,1,5);
+  if(exiting){g.fillStyle=`rgba(0,0,0,${Math.min(1,exitTime/.35)})`;g.fillRect(0,0,W,H);}
   adjustQuality(renderMs);
   requestAnimationFrame(frame)
 }requestAnimationFrame(frame);
