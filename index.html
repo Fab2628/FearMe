@@ -63,11 +63,9 @@ display:flex}
 }
 
 #prompt{position:absolute;bottom:24%;left:0;right:0;text-align:center;pointer-events:none;text-shadow:0 2px 4px #000;font-size:16px}
-#reader{position:absolute;inset:0;background:#000b;display:grid;place-items:center;padding:20px}
+#reader{position:absolute;bottom:9%;left:50%;transform:translateX(-50%);width:min(85vw,850px);pointer-events:none;text-align:center;z-index:2}
 #reader[hidden]{display:none}
-#paper{width:min(650px,90vw);min-height:220px;padding:clamp(24px,6vw,65px);background:#b89a65 url(note.webp) center/100% 100%;color:#302016;font:clamp(18px,3vw,27px) Georgia,serif;line-height:1.45;box-shadow:0 10px 50px #000;isolation:isolate;position:relative}
-@font-face{font-family:FirstTimeWriting;src:url("FirstTimeWriting!.ttf") format("truetype");font-weight:normal;font-style:normal;font-display:swap}
-#noteText{margin:calc(-1 * clamp(24px,6vw,65px));padding:clamp(24px,6vw,65px);min-height:220px;box-sizing:border-box;font-family:FirstTimeWriting,cursive;font-size:clamp(24px,4.5vw,39px);line-height:1.35;color:#503b2b;mix-blend-mode:multiply;opacity:.88;overflow-wrap:break-word;filter:blur(.22px);text-shadow:.35px .25px .7px #684a3540;mask-image:url(note.webp);mask-mode:luminance;mask-size:100% 100%;mask-repeat:no-repeat}
+#noteText{font:clamp(17px,2.5vw,25px)/1.5 Arial,sans-serif;color:#eee;text-shadow:0 2px 4px #000,0 0 8px #000,1px 1px 2px #000;white-space:pre-wrap;overflow-wrap:break-word}
 
 #darkness{position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at center,transparent 0%,#000 85%);opacity:0}
 #death{position:absolute;inset:0;background:#000;display:grid;place-content:center;text-align:center;gap:16px;z-index:10}
@@ -78,11 +76,11 @@ display:flex}
 <canvas id="view" width="640" height="360">
 </canvas>
 <div id="darkness"></div><div id="death" hidden><h1>GAME OVER</h1><p id="deathReason"></p><button onclick="location.reload()">RIPROVA</button></div><div id="hud">FEARME / 01</div>
-<div id="prompt" hidden></div><div id="reader" hidden><div id="paper"><div id="noteText"></div></div></div>
+<div id="prompt" hidden></div><div id="reader" hidden><div id="noteText"></div></div>
 <div id="intro">
 <h1>FEARME</h1>
-<p id="version" style="color:#999;letter-spacing:3px;margin:6px 0 16px">VERSIONE 1.1.0</p>
-<p style="color:#888;margin:0 0 12px">Inchiostro integrato nella carta e lettura senza pulsanti.</p>
+<p id="version" style="color:#999;letter-spacing:3px;margin:6px 0 16px">VERSIONE 1.1.1</p>
+<p style="color:#888;margin:0 0 12px">Biglietti leggibili tramite sottotitoli progressivi.</p>
 <p>Esplora il corridoio.</p>
 <p>WASD / frecce · Mouse · SHIFT sprint · ESC per liberare il mouse</p>
 <button id="start">ENTRA</button>
@@ -224,7 +222,7 @@ const SPRINT_FACTOR=2, STILL_WARN=3, STILL_DEATH=10, RUN_WARN=2, RUN_DEATH=7;
 let stillTime=0,runTime=0,dead=false,sprinting=false;
 const darkness=document.querySelector('#darkness');
 function resetDanger(){stillTime=runTime=0;darkness.style.opacity=0;}
-function gameOver(reason){dead=true;active=false;keys.clear();document.querySelector('#prompt').hidden=true;document.querySelector('#deathReason').textContent=reason;document.querySelector('#death').hidden=false;document.exitPointerLock?.();}
+function gameOver(reason){closeSubtitle();dead=true;active=false;keys.clear();document.querySelector('#prompt').hidden=true;document.querySelector('#deathReason').textContent=reason;document.querySelector('#death').hidden=false;document.exitPointerLock?.();}
 function updateDanger(dt,moved){
  if(!active||dead||spawning||exiting||reading||document.hidden)return;
  const moving=moved>1e-5;
@@ -316,7 +314,7 @@ function touchesExit(wx,wy){
   return level<MAX_LEVEL && Math.hypot(Math.max(0,Math.abs(wx-endX)-EXIT_HALF),Math.max(0,Math.abs(wy-endY)-EXIT_HALF))<=SLIDE_TOUCH;
 }
 function insideExit(wx,wy){return level<MAX_LEVEL && Math.abs(wx-endX)<EXIT_HALF && Math.abs(wy-endY)<EXIT_HALF;}
-function nextMaze(){
+function nextMaze(){closeSubtitle();
   resetDanger(); level++; buildMaze(); document.querySelector("#hud").textContent="FEARME / "+String(level).padStart(2,"0"); spawnX=startX; spawnY=startY;
   x=startX*GRID; y=startY*GRID; a=0;
   spawning=true; spawnTime=0; spawnEye=SPAWN_DROP_HEIGHT; lookY=-.65;
@@ -355,7 +353,7 @@ document.addEventListener('mousemove', e => {
 addEventListener('keydown',e=>{
   const k=e.key.toLowerCase();
   if(dead)return;
-  if(k==='e'||(reading&&k==='escape')){e.preventDefault();if(!e.repeat)interact();return;}
+  if(k==='e'||(!reader.hidden&&k==='escape')){e.preventDefault();if(!e.repeat)interact();return;}
   if(reading)return;
   if(k==='o'){e.preventDefault();if(!e.repeat)debugNote();return;}
   if(k==='p'){e.preventDefault();if(!e.repeat)debugTeleport();return;}
@@ -371,15 +369,20 @@ document.querySelectorAll('[data-k]').forEach(b=>{
   };b.onpointerup=b.onpointercancel=()=>keys.delete(b.dataset.k)
 });
 const promptEl=document.querySelector('#prompt'),reader=document.querySelector('#reader');
+let subtitleTimer=0, subtitleMessage='', subtitleIndex=0;
+function closeSubtitle(){clearTimeout(subtitleTimer);reader.hidden=true;subtitleMessage='';subtitleIndex=0;}
 function writeChildNote(message){
- const el=document.querySelector('#noteText');el.textContent=message;
+ closeSubtitle();subtitleMessage=message;const el=document.querySelector('#noteText');el.textContent='';reader.hidden=false;
+ const chars=Array.from(message);
+ function reveal(){subtitleIndex++;el.textContent=chars.slice(0,subtitleIndex).join('');if(subtitleIndex<chars.length)subtitleTimer=setTimeout(reveal,45);else subtitleTimer=setTimeout(closeSubtitle,6500);}
+ reveal();
 }
 function interact(){
- if(reading){reading=false;reader.hidden=true;keys.clear();if(matchMedia('(pointer:fine)').matches)c.requestPointerLock?.();return;}
- if(!active||spawning||exiting||!targetNote)return;
- reading=true;targetNote.read=true;keys.clear();promptEl.hidden=true;writeChildNote(targetNote.text);reader.hidden=false;document.exitPointerLock?.();
+ if(!active||spawning||exiting)return;
+ if(!reader.hidden){closeSubtitle();return;}
+ if(!targetNote)return;
+ targetNote.read=true;writeChildNote(targetNote.text);promptEl.hidden=true;
 }
-reader.addEventListener('click',()=>{if(reading)interact();});
 function updateNoteTarget(){
  targetNote=null;
  if(active&&!spawning&&!exiting&&!reading){
@@ -389,7 +392,7 @@ function updateNoteTarget(){
  if(clear&&(!targetNote||d<Math.hypot(targetNote.x-px,targetNote.y-py)))targetNote=n;
  }
  }
- promptEl.hidden=!targetNote;promptEl.textContent='[E] INTERAGISCI';
+ promptEl.hidden=!targetNote||!reader.hidden;promptEl.textContent='[E] INTERAGISCI';
 }
 function wall(x,y){
   return map[Math.floor(y)]?.[Math.floor(x)]!==0
@@ -403,7 +406,7 @@ function debugNote(){
  const n=notes[noteCursor++%notes.length];
  if(!free(n.cx*GRID,n.cy*GRID))continue;
  x=n.cx*GRID;y=n.cy*GRID;a=Math.atan2(n.dy,n.dx);lookY=-.12;
- resetDanger();keys.clear();phase=bob=walkBlend=limpRoll=limpDip=0;updateNoteTarget();return;
+ closeSubtitle();resetDanger();keys.clear();phase=bob=walkBlend=limpRoll=limpDip=0;updateNoteTarget();return;
  }
 }
 function debugTeleport(){
@@ -412,7 +415,7 @@ function debugTeleport(){
     const tx=(endX+dx*.75)*GRID,ty=(endY+dy*.75)*GRID;
     if(!free(tx,ty) || !free((endX+dx*.5)*GRID,(endY+dy*.5)*GRID))continue;
     x=tx;y=ty;a=Math.atan2(-dy,-dx);lookY=-.45;
-    resetDanger();keys.clear();phase=bob=walkBlend=limpRoll=limpDip=0;
+    closeSubtitle();resetDanger();keys.clear();phase=bob=walkBlend=limpRoll=limpDip=0;
     return;
   }
 }
@@ -597,7 +600,7 @@ function frame(t){
     if(free(x,y+dy))y+=dy;
   }
   if(active && !spawning && !exiting && !reading && touchesExit(x/GRID,y/GRID)){
-    exiting=true; exitTime=0; slideX=x; slideY=y; slidePitch=lookY; keys.clear();
+    closeSubtitle();exiting=true; exitTime=0; slideX=x; slideY=y; slidePitch=lookY; keys.clear();
   }
   if(exiting){
     exitTime+=dt;
