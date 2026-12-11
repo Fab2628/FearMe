@@ -70,6 +70,7 @@ display:flex}
 <div id="hud">FEARME / 01</div>
 <div id="intro">
 <h1>FEARME</h1>
+<p id="version" style="color:#999;letter-spacing:3px;margin:6px 0 16px">VERSIONE 1.0.0</p>
 <p>Esplora il corridoio.</p>
 <p>WASD / frecce · Mouse · ESC per liberare il mouse</p>
 <button id="start">ENTRA</button>
@@ -482,10 +483,6 @@ function frame(t){
   const renderStart=performance.now();
   renderScene();
   const renderMs=performance.now()-renderStart;
-  g.fillStyle='#ffffff55';
-  g.fillRect(W/2-2,H/2,5,1);
-  g.fillRect(W/2,H/2-2,1,5);
-  if(exiting){g.fillStyle=`rgba(0,0,0,${Math.min(1,exitTime/.35)})`;g.fillRect(0,0,W,H);}
   adjustQuality(renderMs);
   requestAnimationFrame(frame)
 }requestAnimationFrame(frame);
