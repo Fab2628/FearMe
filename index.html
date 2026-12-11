@@ -65,7 +65,8 @@ display:flex}
 #prompt{position:absolute;bottom:24%;left:0;right:0;text-align:center;pointer-events:none;text-shadow:0 2px 4px #000;font-size:16px}
 #reader{position:absolute;bottom:9%;left:50%;transform:translateX(-50%);width:min(85vw,850px);pointer-events:none;text-align:center;z-index:2}
 #reader[hidden]{display:none}
-#noteText{font:clamp(17px,2.5vw,25px)/1.5 Arial,sans-serif;color:#eee;text-shadow:0 2px 4px #000,0 0 8px #000,1px 1px 2px #000;white-space:pre-wrap;overflow-wrap:break-word}
+@font-face{font-family:FirstTimeWriting;src:url("FirstTimeWriting!.ttf") format("truetype");font-display:swap}
+#noteText{font:clamp(24px,3.5vw,36px)/1.4 FirstTimeWriting,cursive;color:#eee;text-shadow:0 2px 4px #000,0 0 8px #000,1px 1px 2px #000;white-space:pre-wrap;overflow-wrap:break-word}
 
 #darkness{position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at center,transparent 0%,#000 85%);opacity:0}
 #death{position:absolute;inset:0;background:#000;display:grid;place-content:center;text-align:center;gap:16px;z-index:10}
@@ -79,8 +80,8 @@ display:flex}
 <div id="prompt" hidden></div><div id="reader" hidden><div id="noteText"></div></div>
 <div id="intro">
 <h1>FEARME</h1>
-<p id="version" style="color:#999;letter-spacing:3px;margin:6px 0 16px">VERSIONE 1.1.1</p>
-<p style="color:#888;margin:0 0 12px">Biglietti leggibili tramite sottotitoli progressivi.</p>
+<p id="version" style="color:#999;letter-spacing:3px;margin:6px 0 16px">VERSIONE 1.1.2</p>
+<p style="color:#888;margin:0 0 12px">Grafia infantile e sottotitoli a ritmo spezzato.</p>
 <p>Esplora il corridoio.</p>
 <p>WASD / frecce · Mouse · SHIFT sprint · ESC per liberare il mouse</p>
 <button id="start">ENTRA</button>
@@ -374,7 +375,16 @@ function closeSubtitle(){clearTimeout(subtitleTimer);reader.hidden=true;subtitle
 function writeChildNote(message){
  closeSubtitle();subtitleMessage=message;const el=document.querySelector('#noteText');el.textContent='';reader.hidden=false;
  const chars=Array.from(message);
- function reveal(){subtitleIndex++;el.textContent=chars.slice(0,subtitleIndex).join('');if(subtitleIndex<chars.length)subtitleTimer=setTimeout(reveal,45);else subtitleTimer=setTimeout(closeSubtitle,6500);}
+ function reveal(){
+  subtitleIndex++;el.textContent=chars.slice(0,subtitleIndex).join('');
+  if(subtitleIndex>=chars.length){subtitleTimer=setTimeout(closeSubtitle,6500);return;}
+  const ch=chars[subtitleIndex-1];
+  let delay=25+Math.random()*90;
+  if(/[.!?]/.test(ch))delay=350+Math.random()*350;
+  else if(/[,;:]/.test(ch))delay=180+Math.random()*220;
+  else if(Math.random()<.14)delay=220+Math.random()*380;
+  subtitleTimer=setTimeout(reveal,delay);
+ }
  reveal();
 }
 function interact(){
