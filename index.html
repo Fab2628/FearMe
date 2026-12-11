@@ -266,6 +266,16 @@ function wall(x,y){
 }function free(x,y){
   return [-.19*GRID,.19*GRID].every(dx=>[-.19*GRID,.19*GRID].every(dy=>!wall(x+dx,y+dy)))
 }
+// ILLUMINAZIONE LOCALE
+const LIGHT_RANGE = 2.8;
+const LIGHT_OFFSET = .16;
+const LIGHT_POWER = .95;
+let lightX, lightY;
+function localLight(wx, wy, z) {
+  const distance = Math.hypot(wx-lightX, wy-lightY, z-.08);
+  const falloff = Math.max(0, 1-distance/LIGHT_RANGE);
+  return LIGHT_POWER * falloff * falloff / (1 + .35*distance*distance);
+}
 function frame(t){
   let dt=Math.min(.05,(t-last)/1000);
   last=t;
@@ -284,16 +294,10 @@ function frame(t){
   const targetBob=Math.sin(phase)*BOB_PIXELS*walkBlend;
   bob+=(targetBob-bob)*(1-Math.exp(-dt*12));
   const horizon=H/2+bob+lookY;
-  let grad=g.createLinearGradient(0,0,0,horizon);
-  grad.addColorStop(0,'#30332e');
-  grad.addColorStop(1,'#080908');
-  g.fillStyle=grad;
-  g.fillRect(0,0,W,horizon);
-  grad=g.createLinearGradient(0,horizon,0,H);
-  grad.addColorStop(0,'#080908');
-  grad.addColorStop(1,'#42443c');
-  g.fillStyle=grad;
-  g.fillRect(0,horizon,W,H-horizon);
+  lightX = x/GRID - Math.sin(a)*LIGHT_OFFSET;
+  lightY = y/GRID + Math.cos(a)*LIGHT_OFFSET;
+  g.fillStyle = '#000';
+  g.fillRect(0,0,W,H);
   // Pavimento prospettico: le macchie restano ferme nel mondo.
   if (floor.pixels) {
     const first = Math.max(0, Math.ceil(horizon));
@@ -304,13 +308,14 @@ function frame(t){
       const ca = Math.cos(a), sa = Math.sin(a);
       for (let j = first; j < H; j++) {
         const d = H * .50 / Math.max(.001, j + .5 - horizon);
-        const shade = Math.exp(-d * .15) * .85;
+        
         let wx = x / GRID + d * (ca + sa * .72);
         let wy = y / GRID + d * (sa - ca * .72);
         const stepX = -d * sa * 1.44 / W;
         const stepY = d * ca * 1.44 / W;
         let prevX = NaN, prevY = NaN, pixels = floor.pixels;
         for (let i = 0; i < W; i++) {
+          const shade = localLight(wx, wy, -.50) * .85;
           const tx = Math.floor(wx), ty = Math.floor(wy);
           if (tx !== prevX || ty !== prevY) {
             pixels = bloodTiles.has(`${tx},${ty}`) && floorBlood.pixels
@@ -337,11 +342,12 @@ function frame(t){
     if(rows){
       const img=g.createImageData(W,rows),out=img.data,ca=Math.cos(a),sa=Math.sin(a);
       for(let j=0;j<rows;j++){
-        const d=H*.15/Math.max(.001,horizon-j-.5),raw=d*GRID,shade=Math.exp(-d*.15)*.72;
+        const d=H*.15/Math.max(.001,horizon-j-.5),raw=d*GRID;
         let wx=(x+raw*(ca+sa*.72))/GRID,wy=(y+raw*(sa-ca*.72))/GRID;
         const stepx=-raw*sa*1.44/W/GRID,stepy=raw*ca*1.44/W/GRID;
         for(let i=0;i<W;i++){
           const u=Math.floor(wx*256)&255,v=Math.floor(wy*256)&255,k=(v*256+u)*4,o=(j*W+i)*4;
+          const shade = localLight(wx, wy, .15) * .72;
           out[o]=ceilingPixels[k]*shade;
           out[o+1]=ceilingPixels[k+1]*shade;
           out[o+2]=ceilingPixels[k+2]*shade;
@@ -370,7 +376,10 @@ function frame(t){
     else{
       g.fillStyle='#77776a';
       g.fillRect(i,top,1,h)
-    }g.fillStyle=`rgba(0,0,0,${Math.min(.94,1-Math.exp(-d*.15)+(side?.12:0))})`;
+    }const hitX = (x + raw*rx)/GRID;
+    const hitY = (y + raw*ry)/GRID;
+    const shade = localLight(hitX, hitY, 0) * (side ? .85 : 1);
+    g.fillStyle = `rgba(0,0,0,${1-shade})`;
     g.fillRect(i,top,1,h)
   }g.fillStyle='#ffffff55';
   g.fillRect(W/2-2,H/2,5,1);
